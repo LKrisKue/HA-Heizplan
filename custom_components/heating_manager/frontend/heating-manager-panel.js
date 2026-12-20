@@ -149,6 +149,12 @@ class HeatingManagerPanel extends HTMLElement {
     }
     this.shadowRoot.addEventListener("click", (e) => this._onClick(e));
     this.shadowRoot.addEventListener("change", (e) => this._onChange(e));
+    this.shadowRoot.addEventListener("keydown", (e) => {
+      if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches("section[data-act]")) {
+        e.preventDefault();
+        this._onClick(e);
+      }
+    });
   }
 
   _render() {
@@ -294,35 +300,20 @@ class HeatingManagerPanel extends HTMLElement {
     else if (d.holiday_next) chips.push(this._chip(`Feiertag ${new Date(d.holiday_next).toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit" })}`, "#8A929D"));
     if (d.school_today) chips.push(this._chip("Schulferien", "#5C6BC0"));
 
-    const tiles = rooms
-      .map((r) => {
-        const k = STATUS[this._kind(r)];
-        const humC = has(r.current_humidity) && r.current_humidity >= 65 ? "var(--error-color,#d93f3f)" : "var(--secondary-text-color)";
-        return `<button class="tile" data-act="room:${r.id}" style="background:${tint(k.color, 12)};border-color:${tint(k.color, 35)}">
-          <span class="tt"><b>${esc(r.name)}</b><span class="dot" style="background:${k.color}"></span></span>
-          <span class="ts" style="color:${k.color}">${esc(this._kind(r) === "warn" ? STATUS.warn.label : k.label)}</span>
-          <span class="tb"><span class="tnum">${has(r.current_temperature) ? num(r.current_temperature) : "–"}°</span>
-            <span class="tr">Ziel ${has(r.target) ? num(r.target) : "–"}°<br><b style="color:${humC}">${has(r.current_humidity) ? `${num(r.current_humidity, 0)} %` : ""}</b></span></span>
-        </button>`;
-      })
-      .join("");
-
     const cards = rooms
       .map(
-        (r) => `<section class="card rc">
+        (r) => `<section class="card rc ${this._admin ? "click" : ""}" ${this._admin ? `data-act="room-cfg:${r.id}" role="button" tabindex="0" aria-label="${esc(r.name)}: Raumeinstellungen öffnen"` : ""}>
           <div class="rh"><h3>${esc(r.name)}</h3>${this._badge(r)}</div>
           ${this._gauge(r)}
           ${this._airing(r)}
           ${r.humidity_alert ? `<div class="airing"><div class="at">Luftfeuchte hoch – bitte lüften</div></div>` : ""}
           ${this._stats(r)}
           <div class="rf"><span>${r.next_change ? `ab ${this._fmtNext(r.next_change)} ${STAGE_LABEL[r.next_stage] || ""}` : ""}</span>
-            <button class="link" data-act="room:${r.id}">Wochenplan ›</button></div>
+            <span class="rl">${this._admin ? `<button class="link" data-act="room-cfg:${r.id}">Einstellungen</button>` : ""}<button class="link" data-act="room:${r.id}">Wochenplan ›</button></span></div>
         </section>`
       )
       .join("");
     return `<div class="chips">${chips.join("")}</div>
-      <div class="tiles">${tiles}</div>
-      <h2 class="h2">Räume</h2>
       <div class="cards">${cards}</div>`;
   }
 
@@ -671,6 +662,15 @@ class HeatingManagerPanel extends HTMLElement {
         else this._draft = draft;
         return this._render();
       }
+      case "room-cfg":
+        this._view = "settings";
+        this._stab = a;
+        this._draft = null;
+        this._form = null;
+        this._recEdit = null;
+        this._copyRooms.clear();
+        this._loadCfg();
+        return this._render();
       case "stab":
         this._stab = a;
         this._form = null;
@@ -862,12 +862,6 @@ class HeatingManagerPanel extends HTMLElement {
       .card { background:var(--card-background-color,#fff); border:1px solid var(--divider-color,#e6e8ec); border-radius:20px; padding:20px; box-sizing:border-box; }
       .chips { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:16px; }
       .chip { padding:6px 12px; border-radius:999px; font-size:13px; font-weight:600; }
-      .tiles { display:grid; grid-template-columns:repeat(auto-fill, minmax(170px, 1fr)); gap:12px; margin-bottom:24px; }
-      .tile { display:flex; flex-direction:column; gap:4px; text-align:left; padding:14px; min-height:128px; border-radius:16px; border:1px solid; color:var(--primary-text-color); }
-      .tt { display:flex; justify-content:space-between; align-items:center; font-size:15px; }
-      .ts { font-size:12px; font-weight:600; }
-      .tb { display:flex; justify-content:space-between; align-items:flex-end; margin-top:auto; }
-      .tnum { font-size:30px; font-weight:300; line-height:1; } .tr { text-align:right; font-size:12px; color:var(--secondary-text-color); line-height:1.5; }
       .dot { display:inline-block; width:10px; height:10px; border-radius:50%; flex:none; }
       .h2 { font-size:17px; font-weight:600; margin:0 0 12px; }
       .cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(320px, 1fr)); gap:16px; }
@@ -888,6 +882,10 @@ class HeatingManagerPanel extends HTMLElement {
       .stat { background:var(--secondary-background-color,#f4f5f7); border-radius:12px; padding:10px 6px; text-align:center; }
       .sl { font-size:10px; letter-spacing:.03em; overflow-wrap:anywhere; text-transform:uppercase; color:var(--secondary-text-color); }
       .sv { font-size:16px; font-weight:600; margin-top:2px; }
+      .rc.click { cursor:pointer; transition:border-color .15s, box-shadow .15s; }
+      .rc.click:hover { border-color:var(--primary-color,#03a9f4); box-shadow:0 2px 10px rgba(0,0,0,.06); }
+      .rc.click:focus-visible { outline:2px solid var(--primary-color,#03a9f4); outline-offset:2px; }
+      .rl { display:flex; gap:16px; }
       .rf { display:flex; justify-content:space-between; align-items:center; margin-top:10px; font-size:13px; color:var(--secondary-text-color); }
       .link { border:none; background:none; color:var(--primary-color); font-weight:600; min-height:44px; padding:0; }
       .pills, .wrap { display:flex; flex-wrap:wrap; gap:8px; align-items:center; } .pills { margin-bottom:16px; }
