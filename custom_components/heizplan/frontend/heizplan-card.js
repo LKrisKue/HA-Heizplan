@@ -9,7 +9,7 @@
  *   show_settings: true     # Bereich „Einstellungen“ anzeigen
  *   show_vacation: true     # Schalter „Urlaubsmodus“ anzeigen
  */
-const HP_VERSION = "0.2.3";
+const HP_VERSION = "0.2.4";
 const DAYS_ORDER = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 const DAY_LABEL = { mon: "Mo", tue: "Di", wed: "Mi", thu: "Do", fri: "Fr", sat: "Sa", sun: "So" };
 const DAY_LONG = { mon: "Montag", tue: "Dienstag", wed: "Mittwoch", thu: "Donnerstag", fri: "Freitag", sat: "Samstag", sun: "Sonntag" };
@@ -33,6 +33,13 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 const num = (v, d = 1) => Number(v).toLocaleString("de-DE", { minimumFractionDigits: 0, maximumFractionDigits: d });
 const fmtTemp = (t) => (t === null || t === undefined ? "–" : `${num(t)} °C`);
 const has = (v) => v !== null && v !== undefined;
+const fmtDur = (sec) => {
+  sec = Number(sec) || 0;
+  if (sec < 60) return { v: String(sec), u: "s" };
+  const m = Math.floor(sec / 60);
+  const r = sec % 60;
+  return { v: r ? `${m}:${String(r).padStart(2, "0")}` : String(m), u: "min" };
+};
 
 class HeizplanCard extends HTMLElement {
   constructor() {
@@ -374,6 +381,16 @@ class HeizplanCard extends HTMLElement {
               : "Korrigiert die Messung am Thermostat."
           }</div>`;
       }
+      let windowPause;
+      if (room.has_windows) {
+        const o = fmtDur(room.window_open_delay);
+        const c = fmtDur(room.window_close_delay);
+        windowPause = `${this._stepper("wopen", o.v, o.u, "Offen bis Pause", "mdi:window-open-variant")}
+          ${this._stepper("wclose", c.v, c.u, "Zu bis Weiterheizen", "mdi:window-closed-variant")}
+          <div class="hint">Ein Fenster muss so lange offen sein, bevor das Thermostat ausgeht. Danach müssen alle Fenster so lange zu sein, bis wieder geheizt wird.</div>`;
+      } else {
+        windowPause = `<div class="hint">Keine Fensterkontakte zugeordnet. Unter Heizplan → „Raum ändern“ hinzufügen.</div>`;
+      }
       const otherRooms = rooms.filter((r) => r.id !== room.id);
       const copy = otherRooms.length
         ? `<div class="sub">Wochenplan von ${esc(room.name)} übernehmen für</div>
@@ -384,6 +401,7 @@ class HeizplanCard extends HTMLElement {
         : "";
       inner = `<div class="settings">
         <div class="sub">Temperaturen</div>${temps}
+        <div class="sub">Fensterpause</div>${windowPause}
         <div class="sub">Steuerung</div>${lead}${offset}
         ${copy}
       </div>`;
@@ -456,6 +474,14 @@ class HeizplanCard extends HTMLElement {
         } else if (kind === "lead") {
           const v = Math.min(180, Math.max(0, room.lead + 5 * dir));
           this._call({ type: "heizplan/set_room", room_id: room.id, lead: v });
+        } else if (kind === "wopen") {
+          const cur = room.window_open_delay;
+          const st = cur + dir <= 60 ? 15 : 30; // bis 1 min in 15-s-Schritten, darüber 30 s
+          const v = Math.min(900, Math.max(0, cur + st * dir));
+          this._call({ type: "heizplan/set_room", room_id: room.id, window_open_delay: v });
+        } else if (kind === "wclose") {
+          const v = Math.min(600, Math.max(0, room.window_close_delay + 5 * dir));
+          this._call({ type: "heizplan/set_room", room_id: room.id, window_close_delay: v });
         } else if (kind === "offset") {
           const [mn, mx, st] = room.offset_limits || [-5, 5, 0.5];
           const cur = has(room.offset) ? Number(room.offset) : 0;

@@ -81,6 +81,8 @@ class RoomRuntime:
     lead: int
     active: bool
     last_applied: float | None
+    open_delay: int = DEFAULT_OPEN_DELAY  # Sekunden offen bis Pause
+    close_delay: int = DEFAULT_CLOSE_DELAY  # Sekunden zu bis Weiterheizen
     # Laufzeit
     window: WindowState = field(default_factory=WindowState)
     decision: Decision | None = None
@@ -211,6 +213,8 @@ class HeizplanCoordinator:
                 lead=int(saved.get("lead", DEFAULT_LEAD)),
                 active=bool(saved.get("active", True)),
                 last_applied=saved.get("last_applied"),
+                open_delay=int(saved.get("open_delay", self.open_delay)),
+                close_delay=int(saved.get("close_delay", self.close_delay)),
             )
             room.window.paused = bool(saved.get("paused", False))
             self._find_device_entities(room)
@@ -279,6 +283,8 @@ class HeizplanCoordinator:
                     "active": r.active,
                     "last_applied": r.last_applied,
                     "paused": r.window.paused,
+                    "open_delay": r.open_delay,
+                    "close_delay": r.close_delay,
                 }
                 for rid, r in self.rooms.items()
             },
@@ -427,6 +433,8 @@ class HeizplanCoordinator:
                     r.active,
                     tuple(r.temps.items()),
                     r.lead,
+                    r.open_delay,
+                    r.close_delay,
                     r.current_temperature,
                     r.current_humidity,
                     r.offset,
@@ -512,8 +520,8 @@ class HeizplanCoordinator:
                 any_open,
                 now,
                 climate_state.state == "heat",
-                open_delay=self.open_delay,
-                close_delay=self.close_delay,
+                open_delay=room.open_delay,
+                close_delay=room.close_delay,
             )
             if action == "pause":
                 if not await self._call_climate("set_hvac_mode", room, {"hvac_mode": "off"}):
@@ -526,7 +534,7 @@ class HeizplanCoordinator:
                 else:
                     # Heizung nicht wieder eingeschaltet: pausiert bleiben und neu versuchen
                     room.window.paused = True
-                    room.window.closed_since = now - timedelta(seconds=self.close_delay)
+                    room.window.closed_since = now - timedelta(seconds=room.close_delay)
                 # Zustand neu lesen, damit der Plan sofort angewendet werden kann
                 climate_state = self.hass.states.get(room.climate)
                 self._save()
@@ -604,6 +612,17 @@ class HeizplanCoordinator:
         self._save()
         await self._async_evaluate()
 
+    async def async_set_window_delays(
+        self, room_id: str, open_delay: int | None = None, close_delay: int | None = None
+    ) -> None:
+        room = self.rooms[room_id]
+        if open_delay is not None:
+            room.open_delay = max(0, int(open_delay))
+        if close_delay is not None:
+            room.close_delay = max(0, int(close_delay))
+        self._save()
+        await self._async_evaluate()
+
     async def async_set_program(self, room_id: str, raw: dict[str, Any]) -> None:
         room = self.rooms[room_id]
         program = parse_program(raw)  # wirft ValueError
@@ -678,6 +697,9 @@ class HeizplanCoordinator:
                     "current_temperature": r.current_temperature,
                     "current_humidity": r.current_humidity,
                     "school_weekend": r.school_weekend,
+                    "has_windows": bool(r.windows),
+                    "window_open_delay": r.open_delay,
+                    "window_close_delay": r.close_delay,
                     "offset_entity": r.offset_entity,
                     "offset": r.offset,
                     "offset_limits": list(r.offset_limits) if r.offset_limits else None,

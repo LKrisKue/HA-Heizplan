@@ -426,3 +426,25 @@ def test_copy_program_and_diagnostics(env):
     diag = c.diagnostics()
     assert diag["rooms"][0]["runtime"]["last_applied"] is not None
     assert "holidays" in diag
+
+
+def test_window_delays_per_room(env):
+    clock, hass, c = env
+    run(c.async_start())
+    room = c.rooms["r1"]
+    assert (room.open_delay, room.close_delay) == (120, 30)  # Standard aus den Optionen
+    run(c.async_set_window_delays("r1", open_delay=30, close_delay=10))
+    hass.states.d["binary_sensor.bad_fenster"] = FakeState("on")
+    run(c._async_evaluate())
+    clock["now"] += timedelta(seconds=31)
+    run(c._async_evaluate())
+    assert room.window.paused  # schon nach 30 s statt 2 min
+    hass.states.d["binary_sensor.bad_fenster"] = FakeState("off")
+    run(c._async_evaluate())
+    clock["now"] += timedelta(seconds=11)
+    run(c._async_evaluate())
+    assert not room.window.paused
+    saved = c._serialize()["rooms"]["r1"]
+    assert (saved["open_delay"], saved["close_delay"]) == (30, 10)
+    d = c.as_dict()["rooms"][0]
+    assert d["has_windows"] and d["window_open_delay"] == 30

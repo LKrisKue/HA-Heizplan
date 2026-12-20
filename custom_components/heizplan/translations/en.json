@@ -9,8 +9,8 @@
           "school_holiday_entity": "School holidays (calendar)",
           "presence_entities": "People for \"everyone away\"",
           "away_delay": "Delay for \"everyone away\" (minutes)",
-          "window_open_delay": "Window open until pause (seconds)",
-          "window_close_delay": "Window closed until resume (seconds)"
+          "window_open_delay": "Window open until pause (seconds, default for new rooms)",
+          "window_close_delay": "Window closed until resume (seconds, default for new rooms)"
         }
       }
     },
@@ -71,8 +71,8 @@
           "school_holiday_entity": "School holidays (calendar)",
           "presence_entities": "People for \"everyone away\"",
           "away_delay": "Delay for \"everyone away\" (minutes)",
-          "window_open_delay": "Window open until pause (seconds)",
-          "window_close_delay": "Window closed until resume (seconds)"
+          "window_open_delay": "Window open until pause (seconds, default for new rooms)",
+          "window_close_delay": "Window closed until resume (seconds, default for new rooms)"
         }
       }
     }
@@ -114,6 +114,12 @@
       },
       "lead": {
         "name": "Preheat"
+      },
+      "window_open_delay": {
+        "name": "Window open before pause"
+      },
+      "window_close_delay": {
+        "name": "Window closed before resume"
       }
     },
     "binary_sensor": {

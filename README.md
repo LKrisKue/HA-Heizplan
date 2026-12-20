@@ -4,7 +4,7 @@ Wochenpläne mit drei Stufen (**Komfort**, **Eco**, **Nacht**) pro Raum für Hei
 Feiertage gelten wie Sonntag. Enthalten sind außerdem Absenkung bei Abwesenheit, ein Urlaubsmodus,
 die Fensterpause und eine Wochenkarte zum Bearbeiten direkt im Dashboard.
 
-> **Status: 0.2.3, bisher nur mit Unit-Tests geprüft, noch nicht gegen ein echtes Home Assistant
+> **Status: 0.2.4, bisher nur mit Unit-Tests geprüft, noch nicht gegen ein echtes Home Assistant
 > gelaufen.** Zuerst einen Raum anbinden, beobachten, dann die anderen.
 
 ## Funktionen
@@ -17,9 +17,11 @@ die Fensterpause und eine Wochenkarte zum Bearbeiten direkt im Dashboard.
 - **Alle weg**: Sind alle gewählten Personen länger als die eingestellte Zeit nicht zu Hause, gilt höchstens Eco
   (Nacht bleibt Nacht).
 - **Urlaubsmodus**: alle Räume höchstens Eco, bleibt an, bis er ausgeschaltet wird.
-- **Fensterpause**: Ein Fenster ist nach 2 Minuten offen und der Raum steht auf „Heizen“ → Thermostat aus.
-  Alle Fenster 30 Sekunden zu → wieder „Heizen“, danach gilt sofort wieder der Plan.
-  Anders als der bisherige Blueprint **überlebt die Pause einen Neustart** von Home Assistant.
+- **Fensterpause** pro Raum einstellbar (Karte → Einstellungen → Fensterpause oder
+  `number.heating_schedule_<kennung>_window_open_delay` / `…_window_close_delay`): Ein Fenster ist die eingestellte Zeit
+  offen (Standard 2 min) und der Raum steht auf „Heizen“ → Thermostat aus. Alle Fenster die eingestellte Zeit zu
+  (Standard 30 s) → wieder „Heizen“, danach gilt sofort wieder der Plan. Die Werte in den Heizplan-Optionen sind nur
+  der Standard für neue Räume. Anders als der bisherige Blueprint **überlebt die Pause einen Neustart**.
 - **Schulferien** (optional): Mit einem Ferienkalender (z. B. `calendar.schulferien`) gilt in Räumen mit der
   Option „In den Schulferien Wochenendplan“ an Ferientagen Mo–Fr der Samstagsplan. Feiertage gehen vor.
 - **Raumfühler, Offset, Fernmessung**: Ist-Temperatur und Feuchte vom Raumfühler, der Temperatur-Offset des Thermostats
@@ -81,6 +83,7 @@ Pro Raum (Entity-ID-Muster `<domain>.heating_schedule_<kennung>_<schlüssel>`):
 | `plan_active` | switch | Plan für diesen Raum an/aus (aus = es wird nichts geschrieben) |
 | `temp_comfort`, `temp_eco`, `temp_night` | number | Temperaturen der Stufen |
 | `lead` | number | Vorheizen in Minuten |
+| `window_open_delay`, `window_close_delay` | number | Fensterpause: Sekunden offen bis Pause / zu bis Weiterheizen |
 
 Übergreifend (`heating_schedule_global_…`): `vacation` (switch), `holiday_today` und `away` (binary_sensor).
 

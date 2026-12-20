@@ -9,38 +9,68 @@
           "night": "mdi:weather-night"
         }
       },
-      "target": { "default": "mdi:thermometer" },
-      "next_change": { "default": "mdi:clock-outline" }
+      "target": {
+        "default": "mdi:thermometer"
+      },
+      "next_change": {
+        "default": "mdi:clock-outline"
+      }
     },
     "switch": {
       "plan_active": {
         "default": "mdi:calendar-clock",
-        "state": { "off": "mdi:calendar-remove" }
+        "state": {
+          "off": "mdi:calendar-remove"
+        }
       },
       "vacation": {
         "default": "mdi:palm-tree",
-        "state": { "off": "mdi:home-thermometer-outline" }
+        "state": {
+          "off": "mdi:home-thermometer-outline"
+        }
       }
     },
     "number": {
-      "temp_comfort": { "default": "mdi:sofa" },
-      "temp_eco": { "default": "mdi:leaf" },
-      "temp_night": { "default": "mdi:weather-night" },
-      "lead": { "default": "mdi:timer-sand" }
+      "temp_comfort": {
+        "default": "mdi:sofa"
+      },
+      "temp_eco": {
+        "default": "mdi:leaf"
+      },
+      "temp_night": {
+        "default": "mdi:weather-night"
+      },
+      "lead": {
+        "default": "mdi:timer-sand"
+      },
+      "window_open_delay": {
+        "default": "mdi:window-open-variant"
+      },
+      "window_close_delay": {
+        "default": "mdi:window-closed-variant"
+      }
     },
     "binary_sensor": {
       "holiday_today": {
         "default": "mdi:calendar-star",
-        "state": { "off": "mdi:calendar" }
+        "state": {
+          "off": "mdi:calendar"
+        }
       },
       "away": {
         "default": "mdi:home-export-outline",
-        "state": { "off": "mdi:home-account" }
+        "state": {
+          "off": "mdi:home-account"
+        }
       }
     }
   },
   "services": {
-    "set_vacation": { "service": "mdi:palm-tree" },
-    "apply_now": { "service": "mdi:play-circle-outline" }
+    "set_vacation": {
+      "service": "mdi:palm-tree"
+    },
+    "apply_now": {
+      "service": "mdi:play-circle-outline"
+    }
   }
 }

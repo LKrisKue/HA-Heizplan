@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "heizplan"
-VERSION = "0.2.3"
+VERSION = "0.2.4"
 
 STORAGE_VERSION = 1
 

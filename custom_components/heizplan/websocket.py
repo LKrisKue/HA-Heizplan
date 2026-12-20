@@ -73,6 +73,8 @@ async def ws_set_program(
         vol.Optional("temps"): {vol.In(STAGES): vol.All(vol.Coerce(float), vol.Range(min=5, max=30))},
         vol.Optional("lead"): vol.All(vol.Coerce(int), vol.Range(min=0, max=180)),
         vol.Optional("active"): bool,
+        vol.Optional("window_open_delay"): vol.All(vol.Coerce(int), vol.Range(min=0, max=900)),
+        vol.Optional("window_close_delay"): vol.All(vol.Coerce(int), vol.Range(min=0, max=600)),
     }
 )
 @websocket_api.async_response
@@ -90,6 +92,10 @@ async def ws_set_room(
         await coordinator.async_set_lead(rid, msg["lead"])
     if "active" in msg:
         await coordinator.async_set_active(rid, msg["active"])
+    if "window_open_delay" in msg or "window_close_delay" in msg:
+        await coordinator.async_set_window_delays(
+            rid, msg.get("window_open_delay"), msg.get("window_close_delay")
+        )
     connection.send_result(msg["id"], coordinator.as_dict())
 
 
