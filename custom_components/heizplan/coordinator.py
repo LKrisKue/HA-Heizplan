@@ -16,6 +16,8 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    ALERT_TYPES,
+    CONF_ALERTS,
     CONF_AWAY_DELAY,
     CONF_CLIMATE,
     CONF_CLOSE_DELAY,
@@ -24,13 +26,16 @@ from .const import (
     CONF_HUMIDITY_SENSOR,
     CONF_HUMIDITY_THRESHOLD,
     CONF_NAME,
+    CONF_NOTIFY_ACTION,
     CONF_NOTIFY_SCRIPT,
     CONF_NOTIFY_URL,
     CONF_OUTDOOR_SENSOR,
     CONF_QUIET_END,
     CONF_QUIET_START,
     CONF_OFFSET_ENTITY,
+    CONF_ONLY_HOME,
     CONF_OPEN_DELAY,
+    CONF_PERSON,
     CONF_PRESENCE,
     CONF_SCHOOL_ENTITY,
     CONF_SCHOOL_WEEKEND,
@@ -54,6 +59,8 @@ from .const import (
     HUMIDITY_HYSTERESIS,
     PROBLEM_DELAY_SECONDS,
     STORAGE_VERSION,
+    SUBENTRY_RECIPIENT,
+    SUBENTRY_ROOM,
     TICK_SECONDS,
 )
 from .logic import (
@@ -209,6 +216,14 @@ class HeizplanCoordinator:
     def humidity_minutes(self) -> int:
         return int(self._conf.get(CONF_HUMIDITY_MINUTES, DEFAULT_HUMIDITY_MINUTES))
 
+    @property
+    def recipients(self) -> list[dict[str, Any]]:
+        return [
+            dict(sub.data)
+            for sub in self.entry.subentries.values()
+            if getattr(sub, "subentry_type", None) == SUBENTRY_RECIPIENT
+        ]
+
     def _quiet(self, now: datetime) -> bool:
         """Ruhezeit (Standard 22–7 Uhr): keine Benachrichtigungen."""
         try:
@@ -253,6 +268,8 @@ class HeizplanCoordinator:
 
         self.rooms = {}
         for subentry_id, sub in self.entry.subentries.items():
+            if getattr(sub, "subentry_type", SUBENTRY_ROOM) != SUBENTRY_ROOM:
+                continue
             data = sub.data
             saved = stored_rooms.get(subentry_id, {})
             raw = saved.get("program") or default_program()
@@ -588,7 +605,7 @@ class HeizplanCoordinator:
             outside = self._read_number(self.outdoor_sensor)
             msg = f"{' und '.join(names)} {'ist' if len(names) == 1 else 'sind'} seit {self.window_alert_minutes} Minuten offen"
             msg += f", draußen sind es {round(outside)} °C." if outside is not None else "."
-            if await self._async_notify(room, f"{room.name}: Fenster offen", msg, f"window_{room.slug}"):
+            if await self._async_notify(room, "window", f"{room.name}: Fenster offen", msg, f"window_{room.slug}"):
                 room.window_notified = True
 
         # Luftfeuchte
@@ -605,7 +622,7 @@ class HeizplanCoordinator:
                 room.humidity_notified = False
         if room.humidity_alert and not room.humidity_notified and not self._quiet(now):
             msg = f"Luftfeuchte {round(hum)} % – bitte kurz stoßlüften."
-            if await self._async_notify(room, f"{room.name} lüften", msg, f"humidity_{room.slug}"):
+            if await self._async_notify(room, "humidity", f"{room.name} lüften", msg, f"humidity_{room.slug}"):
                 room.humidity_notified = True
 
     def _name_of(self, entity_id: str) -> str:
@@ -613,26 +630,61 @@ class HeizplanCoordinator:
         name = getattr(state, "name", None) if state is not None else None
         return str(name or entity_id)
 
-    async def _async_notify(self, room: RoomRuntime, title: str, message: str, tag: str) -> bool:
-        """Benachrichtigung über das eingestellte Skript. Ohne Skript: nur Sensor/Karte."""
-        script = self.notify_script
-        if not script:
-            return True  # nichts zu senden, Hinweis gilt als erledigt
+    async def _async_notify(
+        self, room: RoomRuntime, kind: str, title: str, message: str, tag: str
+    ) -> bool:
+        """An die eingestellten Empfänger (und/oder das Skript) senden.
+
+        Ohne Empfänger und Skript: nur Sensor und Karte. Rückgabe False nur, wenn
+        alles fehlschlug (dann wird es beim nächsten Durchlauf erneut versucht).
+        """
         url = str(self._conf.get(CONF_NOTIFY_URL, DEFAULT_NOTIFY_URL)).replace("{room}", room.slug)
-        try:
-            await self.hass.services.async_call(
-                "script",
-                "turn_on",
-                {
-                    "entity_id": script,
-                    "variables": {"title": title, "message": message, "tag": tag, "url": url},
-                },
-                blocking=False,
-            )
-        except Exception as err:  # noqa: BLE001
-            self._warn_once(f"notify:{script}", "Benachrichtigung über %s fehlgeschlagen: %s", script, err)
-            return False
-        return True
+        attempts = 0
+        sent = 0
+
+        for rec in self.recipients:
+            if kind not in (rec.get(CONF_ALERTS) or ALERT_TYPES):
+                continue
+            person = rec.get(CONF_PERSON)
+            if person and rec.get(CONF_ONLY_HOME, True) and not self.hass.states.is_state(person, "home"):
+                continue
+            action = str(rec.get(CONF_NOTIFY_ACTION) or "")
+            if not action.startswith("notify."):
+                continue
+            attempts += 1
+            try:
+                await self.hass.services.async_call(
+                    "notify",
+                    action.split(".", 1)[1],
+                    {
+                        "title": title,
+                        "message": message,
+                        "data": {"tag": tag, "url": url, "group": "hinweise"},
+                    },
+                    blocking=False,
+                )
+                sent += 1
+            except Exception as err:  # noqa: BLE001
+                self._warn_once(f"notify:{action}", "Benachrichtigung über %s fehlgeschlagen: %s", action, err)
+
+        script = self.notify_script
+        if script:
+            attempts += 1
+            try:
+                await self.hass.services.async_call(
+                    "script",
+                    "turn_on",
+                    {
+                        "entity_id": script,
+                        "variables": {"title": title, "message": message, "tag": tag, "url": url},
+                    },
+                    blocking=False,
+                )
+                sent += 1
+            except Exception as err:  # noqa: BLE001
+                self._warn_once(f"notify:{script}", "Benachrichtigung über %s fehlgeschlagen: %s", script, err)
+
+        return attempts == 0 or sent > 0
 
     async def _async_evaluate_room(self, room: RoomRuntime, now: datetime, force: bool) -> None:
         # Raumfühler und Geräte-Extras: nur Anzeige, die Regelung macht das Thermostat selbst

@@ -115,8 +115,8 @@ class FakeHass:
 
 
 class FakeSub:
-    def __init__(self, title, data):
-        self.title, self.data = title, data
+    def __init__(self, title, data, subentry_type="room"):
+        self.title, self.data, self.subentry_type = title, data, subentry_type
 
 
 class FakeEntry:
@@ -574,3 +574,43 @@ def test_no_script_means_sensor_only(env):
     clock["now"] += timedelta(minutes=16)
     run(c._async_evaluate())
     assert c.rooms["r1"].window_alert and _notifies(hass) == []
+
+
+
+def _push(hass):
+    return [(c[1], c[2]) for c in hass.services.calls if c[0] == "notify"]
+
+
+def _open_window_long(clock, hass, c):
+    run(c.async_start())
+    hass.states.d["binary_sensor.bad_fenster"] = FakeState("on")
+    run(c._async_evaluate())
+    clock["now"] += timedelta(minutes=16)
+    run(c._async_evaluate())
+
+
+def test_recipients_get_push_by_presence_and_type(env):
+    clock, hass, c = _vent_env(env, notify_script=None)
+    c.entry.subentries["n1"] = FakeSub("Kris", {"notify_action": "notify.mobile_app_iphone_kris",
+        "person_entity": "person.kris", "only_when_home": True, "alerts": ["window", "humidity"]}, "recipient")
+    c.entry.subentries["n2"] = FakeSub("Franzi", {"notify_action": "notify.mobile_app_iphone_franzi",
+        "person_entity": "person.franzi", "only_when_home": True, "alerts": ["window"]}, "recipient")
+    c.entry.subentries["n3"] = FakeSub("Tablet", {"notify_action": "notify.mobile_app_tablet",
+        "alerts": ["humidity"]}, "recipient")
+    hass.states.d["person.kris"] = FakeState("home")
+    hass.states.d["person.franzi"] = FakeState("not_home")
+    _open_window_long(clock, hass, c)
+    assert "n1" not in c.rooms  # Empfänger sind keine Räume
+    pushes = _push(hass)
+    assert [svc for svc, _ in pushes] == ["mobile_app_iphone_kris"]  # Franzi weg, Tablet nur Feuchte
+    data = pushes[0][1]
+    assert data["title"] == "Bad: Fenster offen"
+    assert data["data"] == {"tag": "window_bathroom", "url": "/lovelace/bathroom", "group": "hinweise"}
+
+
+def test_recipient_without_person_always_gets_it(env):
+    clock, hass, c = _vent_env(env, notify_script=None)
+    c.entry.subentries["n1"] = FakeSub("Tablet", {"notify_action": "notify.mobile_app_tablet",
+        "only_when_home": True, "alerts": ["window"]}, "recipient")
+    _open_window_long(clock, hass, c)
+    assert [svc for svc, _ in _push(hass)] == ["mobile_app_tablet"]

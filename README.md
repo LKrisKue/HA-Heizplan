@@ -4,7 +4,7 @@ Wochenpläne mit drei Stufen (**Komfort**, **Eco**, **Nacht**) pro Raum für Hei
 Feiertage gelten wie Sonntag. Enthalten sind außerdem Absenkung bei Abwesenheit, ein Urlaubsmodus,
 die Fensterpause und eine Wochenkarte zum Bearbeiten direkt im Dashboard.
 
-> **Status: 0.3.0, bisher nur mit Unit-Tests geprüft, noch nicht gegen ein echtes Home Assistant
+> **Status: 0.3.1, bisher nur mit Unit-Tests geprüft, noch nicht gegen ein echtes Home Assistant
 > gelaufen.** Zuerst einen Raum anbinden, beobachten, dann die anderen.
 
 ## Funktionen
@@ -34,9 +34,11 @@ die Fensterpause und eine Wochenkarte zum Bearbeiten direkt im Dashboard.
     (Außenfühler optional) → `binary_sensor.heating_schedule_<kennung>_window_alert`.
   - *Lüften*: Luftfeuchte des Raumfühlers 10 min über 65 % → `binary_sensor.heating_schedule_<kennung>_ventilate`.
     Ein neuer Hinweis kommt erst, wenn die Feuchte zwischendurch unter 63 % war.
-  - Mit einem Benachrichtigungs-Skript (z. B. `script.notify_people_home`) wird einmal pro Ereignis benachrichtigt,
-    das Skript bekommt `title`, `message`, `tag` und `url` (`/lovelace/{room}` → Raumansicht). In der Ruhezeit
-    (Standard 22–7 Uhr) wird nichts gesendet; ist der Hinweis am Ende der Ruhezeit noch aktiv, kommt er dann.
+  - **Empfänger** legst du unter Heizplan mit „Empfänger hinzufügen“ an: Benachrichtigungs-Aktion des Handys
+    (z. B. `notify.mobile_app_iphone_kris`), optional die Person mit „nur wenn zu Hause“ und welche Hinweise
+    (Fenster, Luftfeuchte). Pro Ereignis gibt es eine Nachricht mit Tag (ersetzt die vorige) und Link auf die
+    Raumansicht (`/lovelace/{room}`). Alternativ oder zusätzlich ein Skript (bekommt `title`, `message`, `tag`, `url`).
+  - In der Ruhezeit (Standard 22–7 Uhr) wird nichts gesendet; ist der Hinweis am Ende der Ruhezeit noch aktiv, kommt er dann.
 - **Nach Fensterpause und Geräteausfall** wird der Planwert einmal neu geschrieben.
 - **Respektiert Handeingriffe**: Die Solltemperatur wird nur geschrieben, wenn sich der Planwert ändert.
   Wer am Thermostat dreht, behält die Einstellung bis zum nächsten Planwechsel.

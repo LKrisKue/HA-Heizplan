@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "heizplan"
-VERSION = "0.3.0"
+VERSION = "0.3.1"
 
 STORAGE_VERSION = 1
 
@@ -45,6 +45,12 @@ HUMIDITY_HYSTERESIS = 2.0  # erst unter Schwelle − 2 % gilt ein neuer Hinweis
 
 # Konfiguration (Raum-Unterelement)
 SUBENTRY_ROOM = "room"
+SUBENTRY_RECIPIENT = "recipient"
+CONF_NOTIFY_ACTION = "notify_action"  # z. B. notify.mobile_app_iphone_kris
+CONF_PERSON = "person_entity"
+CONF_ONLY_HOME = "only_when_home"
+CONF_ALERTS = "alerts"  # ["window", "humidity"]
+ALERT_TYPES = ["window", "humidity"]
 CONF_NAME = "name"
 CONF_SLUG = "slug"
 CONF_CLIMATE = "climate_entity"

@@ -11,7 +11,7 @@
           "away_delay": "Delay for \"everyone away\" (minutes)",
           "window_open_delay": "Window open until pause (seconds, default for new rooms)",
           "window_close_delay": "Window closed until resume (seconds, default for new rooms)",
-          "notify_script": "Notification script",
+          "notify_script": "Notification script (optional, additionally)",
           "outdoor_temperature_entity": "Outdoor temperature sensor",
           "window_alert_minutes": "Window open: remind after (minutes)",
           "window_alert_below": "…only when outside below (°C)",
@@ -69,6 +69,41 @@
       "abort": {
         "reconfigure_successful": "Room updated."
       }
+    },
+    "recipient": {
+      "title": "Recipient",
+      "initiate_flow": {
+        "user": "Add recipient",
+        "reconfigure": "Edit recipient"
+      },
+      "entry_type": "Recipient",
+      "step": {
+        "user": {
+          "title": "Add recipient",
+          "data": {
+            "notify_action": "Notification action (phone)",
+            "person_entity": "Person",
+            "only_when_home": "Only when this person is home",
+            "alerts": "Notifications"
+          }
+        },
+        "reconfigure": {
+          "title": "Edit recipient",
+          "data": {
+            "notify_action": "Notification action (phone)",
+            "person_entity": "Person",
+            "only_when_home": "Only when this person is home",
+            "alerts": "Notifications"
+          }
+        }
+      },
+      "error": {
+        "unknown_action": "This notification action does not exist.",
+        "no_alerts": "Select at least one notification."
+      },
+      "abort": {
+        "reconfigure_successful": "Recipient updated."
+      }
     }
   },
   "options": {
@@ -82,7 +117,7 @@
           "away_delay": "Delay for \"everyone away\" (minutes)",
           "window_open_delay": "Window open until pause (seconds, default for new rooms)",
           "window_close_delay": "Window closed until resume (seconds, default for new rooms)",
-          "notify_script": "Notification script",
+          "notify_script": "Notification script (optional, additionally)",
           "outdoor_temperature_entity": "Outdoor temperature sensor",
           "window_alert_minutes": "Window open: remind after (minutes)",
           "window_alert_below": "…only when outside below (°C)",
@@ -172,6 +207,14 @@
     "apply_now": {
       "name": "Apply plan now",
       "description": "Writes the current target temperatures of all rooms to the thermostats immediately."
+    }
+  },
+  "selector": {
+    "alerts": {
+      "options": {
+        "window": "Window open too long",
+        "humidity": "Humidity too high"
+      }
     }
   }
 }

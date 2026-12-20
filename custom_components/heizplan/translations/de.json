@@ -11,7 +11,7 @@
           "away_delay": "Verzögerung „alle weg“ (Minuten)",
           "window_open_delay": "Fenster offen bis Pause (Sekunden, Standard für neue Räume)",
           "window_close_delay": "Fenster zu bis Wiederaufnahme (Sekunden, Standard für neue Räume)",
-          "notify_script": "Benachrichtigungs-Skript",
+          "notify_script": "Benachrichtigungs-Skript (optional, zusätzlich)",
           "outdoor_temperature_entity": "Außentemperatur-Fühler",
           "window_alert_minutes": "Fenster offen: erinnern nach (Minuten)",
           "window_alert_below": "…nur wenn draußen unter (°C)",
@@ -26,7 +26,7 @@
           "presence_entities": "Sind alle diese Personen nicht zu Hause, wird auf höchstens Eco abgesenkt.",
           "school_holiday_entity": "Optional, z. B. calendar.schulferien. Räume mit der Option „In den Schulferien Wochenendplan“ heizen an Ferientagen (Mo–Fr) nach dem Samstagsplan.",
           "window_open_delay": "Pro Raum änderbar in der Karte (Einstellungen → Fensterpause) oder über die Zahl-Entitäten des Raums.",
-          "notify_script": "Optional, z. B. script.notify_people_home. Bekommt title, message, tag und url. Leer = nur Sensoren und Karte.",
+          "notify_script": "Optional. Normalerweise legst du Empfänger direkt in Heizplan an („Empfänger hinzufügen“). Ein Skript bekommt title, message, tag und url.",
           "outdoor_temperature_entity": "Optional, z. B. sensor.eve_weather_temperature. Leer = Erinnerung unabhängig von der Außentemperatur.",
           "notify_url": "{room} wird durch die Kennung des Raums ersetzt, z. B. /lovelace/{room} → /lovelace/bedroom."
         }
@@ -92,6 +92,49 @@
       "abort": {
         "reconfigure_successful": "Raum aktualisiert."
       }
+    },
+    "recipient": {
+      "title": "Empfänger",
+      "initiate_flow": {
+        "user": "Empfänger hinzufügen",
+        "reconfigure": "Empfänger ändern"
+      },
+      "entry_type": "Empfänger",
+      "step": {
+        "user": {
+          "title": "Empfänger hinzufügen",
+          "data": {
+            "notify_action": "Benachrichtigungs-Aktion (Handy)",
+            "person_entity": "Person",
+            "only_when_home": "Nur wenn diese Person zu Hause ist",
+            "alerts": "Hinweise"
+          },
+          "data_description": {
+            "notify_action": "Z. B. notify.mobile_app_iphone_kris.",
+            "person_entity": "Optional. Nötig für „nur wenn zu Hause“."
+          }
+        },
+        "reconfigure": {
+          "title": "Empfänger ändern",
+          "data": {
+            "notify_action": "Benachrichtigungs-Aktion (Handy)",
+            "person_entity": "Person",
+            "only_when_home": "Nur wenn diese Person zu Hause ist",
+            "alerts": "Hinweise"
+          },
+          "data_description": {
+            "notify_action": "Z. B. notify.mobile_app_iphone_kris.",
+            "person_entity": "Optional. Nötig für „nur wenn zu Hause“."
+          }
+        }
+      },
+      "error": {
+        "unknown_action": "Diese Benachrichtigungs-Aktion gibt es nicht.",
+        "no_alerts": "Mindestens einen Hinweis auswählen."
+      },
+      "abort": {
+        "reconfigure_successful": "Empfänger aktualisiert."
+      }
     }
   },
   "options": {
@@ -105,7 +148,7 @@
           "away_delay": "Verzögerung „alle weg“ (Minuten)",
           "window_open_delay": "Fenster offen bis Pause (Sekunden, Standard für neue Räume)",
           "window_close_delay": "Fenster zu bis Wiederaufnahme (Sekunden, Standard für neue Räume)",
-          "notify_script": "Benachrichtigungs-Skript",
+          "notify_script": "Benachrichtigungs-Skript (optional, zusätzlich)",
           "outdoor_temperature_entity": "Außentemperatur-Fühler",
           "window_alert_minutes": "Fenster offen: erinnern nach (Minuten)",
           "window_alert_below": "…nur wenn draußen unter (°C)",
@@ -118,7 +161,7 @@
         "data_description": {
           "school_holiday_entity": "Optional, z. B. calendar.schulferien. Räume mit der Option „In den Schulferien Wochenendplan“ heizen an Ferientagen (Mo–Fr) nach dem Samstagsplan.",
           "window_open_delay": "Pro Raum änderbar in der Karte (Einstellungen → Fensterpause) oder über die Zahl-Entitäten des Raums.",
-          "notify_script": "Optional, z. B. script.notify_people_home. Bekommt title, message, tag und url. Leer = nur Sensoren und Karte.",
+          "notify_script": "Optional. Normalerweise legst du Empfänger direkt in Heizplan an („Empfänger hinzufügen“). Ein Skript bekommt title, message, tag und url.",
           "outdoor_temperature_entity": "Optional, z. B. sensor.eve_weather_temperature. Leer = Erinnerung unabhängig von der Außentemperatur.",
           "notify_url": "{room} wird durch die Kennung des Raums ersetzt, z. B. /lovelace/{room} → /lovelace/bedroom."
         }
@@ -203,6 +246,14 @@
     "apply_now": {
       "name": "Plan jetzt anwenden",
       "description": "Schreibt die aktuellen Solltemperaturen aller Räume sofort auf die Thermostate."
+    }
+  },
+  "selector": {
+    "alerts": {
+      "options": {
+        "window": "Fenster zu lange offen",
+        "humidity": "Luftfeuchte zu hoch"
+      }
     }
   }
 }
