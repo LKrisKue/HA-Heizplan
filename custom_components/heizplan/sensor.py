@@ -60,6 +60,10 @@ class StageSensor(HeizplanEntity, SensorEntity):
             "current_humidity": room.current_humidity,
             "temperature_entity": room.temp_sensor,
             "humidity_entity": room.humidity_sensor,
+            "offset": room.offset,
+            "offset_entity": room.offset_entity,
+            "remote_measurement": room.remote_measurement,
+            "school_holidays_weekend": room.school_weekend,
         }
 
 

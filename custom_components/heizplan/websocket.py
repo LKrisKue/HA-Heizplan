@@ -27,6 +27,9 @@ def async_register_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_set_program)
     websocket_api.async_register_command(hass, ws_set_room)
     websocket_api.async_register_command(hass, ws_set_vacation)
+    websocket_api.async_register_command(hass, ws_subscribe)
+    websocket_api.async_register_command(hass, ws_set_offset)
+    websocket_api.async_register_command(hass, ws_copy_program)
 
 
 @websocket_api.websocket_command({vol.Required("type"): "heizplan/get"})
@@ -115,4 +118,68 @@ async def ws_set_vacation(
             connection.send_error(msg["id"], "invalid_date", "Ungültiges Datum")
             return
     await coordinator.async_set_vacation(msg["active"], until)
+    connection.send_result(msg["id"], coordinator.as_dict())
+
+
+@websocket_api.websocket_command({vol.Required("type"): "heizplan/subscribe"})
+@callback
+def ws_subscribe(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Sendet den Zustand sofort und danach bei jeder Änderung."""
+    coordinator = _coordinator(hass)
+    if coordinator is None:
+        connection.send_error(msg["id"], "not_loaded", "Heizplan ist nicht geladen")
+        return
+
+    @callback
+    def forward() -> None:
+        connection.send_message(websocket_api.event_message(msg["id"], coordinator.as_dict()))
+
+    connection.subscriptions[msg["id"]] = coordinator.async_add_listener(forward)
+    connection.send_result(msg["id"])
+    forward()
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "heizplan/set_offset",
+        vol.Required("room_id"): str,
+        vol.Required("value"): vol.All(vol.Coerce(float), vol.Range(min=-10, max=10)),
+    }
+)
+@websocket_api.async_response
+async def ws_set_offset(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    coordinator = _coordinator(hass)
+    if coordinator is None or msg["room_id"] not in coordinator.rooms:
+        connection.send_error(msg["id"], "not_found", "Raum nicht gefunden")
+        return
+    try:
+        await coordinator.async_set_offset(msg["room_id"], msg["value"])
+    except Exception as err:  # noqa: BLE001 - Fehler des Geräts an die Karte melden
+        connection.send_error(msg["id"], "offset_failed", str(err))
+        return
+    connection.send_result(msg["id"], coordinator.as_dict())
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "heizplan/copy_program",
+        vol.Required("source_room_id"): str,
+        vol.Required("target_room_ids"): [str],
+    }
+)
+@websocket_api.async_response
+async def ws_copy_program(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    coordinator = _coordinator(hass)
+    if coordinator is None or msg["source_room_id"] not in coordinator.rooms:
+        connection.send_error(msg["id"], "not_found", "Raum nicht gefunden")
+        return
+    await coordinator.async_copy_program(msg["source_room_id"], msg["target_room_ids"])
     connection.send_result(msg["id"], coordinator.as_dict())

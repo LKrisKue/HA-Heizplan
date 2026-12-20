@@ -69,8 +69,9 @@ def _install_stubs(clock):
 
 
 class FakeState:
-    def __init__(self, state):
+    def __init__(self, state, attributes=None):
         self.state = state
+        self.attributes = attributes or {}
 
 
 class FakeStates:
@@ -90,13 +91,18 @@ class FakeServices:
         self.hass = hass
         self.calls = []
         self.events = []
+        self.events_by = {}
 
     async def async_call(self, domain, service, data, blocking=False, return_response=False):
         self.calls.append((domain, service, data))
         if domain == "calendar":
-            return {data["entity_id"]: {"events": self.events}}
+            eid = data["entity_id"]
+            return {eid: {"events": self.events_by.get(eid, self.events)}}
         if domain == "climate" and service == "set_hvac_mode":
             self.hass.states.d[data["entity_id"]] = FakeState(data["hvac_mode"])
+        if domain == "number" and service == "set_value":
+            old = self.hass.states.d.get(data["entity_id"])
+            self.hass.states.d[data["entity_id"]] = FakeState(str(data["value"]), old.attributes if old else {})
 
 
 class FakeHass:
@@ -311,3 +317,102 @@ def test_room_sensors_are_read_for_display(env):
     assert c.as_dict()["rooms"][0]["current_humidity"] == 58.0
     # Anzeige ändert nichts an der Regelung
     assert temps_set(hass) == [21.0]
+
+
+
+def test_resume_rewrites_plan_even_if_unchanged(env):
+    """Nach der Fensterpause wird der Planwert neu geschrieben, auch ohne Planwechsel."""
+    clock, hass, c = env
+    run(c.async_start())
+    assert temps_set(hass) == [21.0]
+    hass.states.d["binary_sensor.bad_fenster"] = FakeState("on")
+    run(c._async_evaluate())
+    clock["now"] += timedelta(seconds=121)
+    run(c._async_evaluate())
+    assert c.rooms["r1"].window.paused
+    hass.states.d["binary_sensor.bad_fenster"] = FakeState("off")
+    run(c._async_evaluate())
+    clock["now"] += timedelta(seconds=31)
+    run(c._async_evaluate())
+    assert temps_set(hass) == [21.0, 21.0]
+
+
+def test_rewrite_after_thermostat_was_unavailable(env):
+    clock, hass, c = env
+    run(c.async_start())
+    hass.states.d["climate.bad"] = FakeState("unavailable")
+    run(c._async_evaluate())
+    assert temps_set(hass) == [21.0]
+    hass.states.d["climate.bad"] = FakeState("heat")
+    run(c._async_evaluate())
+    assert temps_set(hass) == [21.0, 21.0]
+    run(c._async_evaluate())
+    assert temps_set(hass) == [21.0, 21.0]  # nur einmal
+
+
+def test_problem_after_ten_minutes(env):
+    clock, hass, c = env
+    sub = c.entry.subentries["r1"]
+    sub.data = {**sub.data, "temperature_entity": "sensor.bad_temp"}
+    hass.states.d["sensor.bad_temp"] = FakeState("20.0")
+    run(c.async_start())
+    assert not c.rooms["r1"].problem
+    hass.states.d["sensor.bad_temp"] = FakeState("unavailable")
+    run(c._async_evaluate())
+    assert not c.rooms["r1"].problem
+    assert c.rooms["r1"].problems == ("temperature_sensor",)
+    clock["now"] += timedelta(minutes=10)
+    run(c._async_evaluate())
+    assert c.rooms["r1"].problem
+    hass.states.d["sensor.bad_temp"] = FakeState("20.0")
+    run(c._async_evaluate())
+    assert not c.rooms["r1"].problem
+
+
+def test_school_holidays_use_saturday_plan_only_for_opted_rooms(env):
+    clock, hass, c = env
+    c.entry.data["school_holiday_entity"] = "calendar.schulferien"
+    sub = c.entry.subentries["r1"]
+    sub.data = {**sub.data, "school_holidays_weekend": True}
+    hass.services.events_by = {"calendar.schulferien": [{"start": "2026-06-15", "end": "2026-06-20", "summary": "Ferien"}]}
+    run(c.async_start())
+    assert c.school_today
+    # Montag 06:00 in den Ferien: Samstagsplan -> noch Nacht (17)
+    assert temps_set(hass) == [17.0]
+
+
+def test_school_holidays_ignored_without_option(env):
+    clock, hass, c = env
+    c.entry.data["school_holiday_entity"] = "calendar.schulferien"
+    hass.services.events_by = {"calendar.schulferien": [{"start": "2026-06-15", "end": "2026-06-20", "summary": "Ferien"}]}
+    run(c.async_start())
+    assert temps_set(hass) == [21.0]
+
+
+def test_offset_display_and_set(env):
+    clock, hass, c = env
+    sub = c.entry.subentries["r1"]
+    sub.data = {**sub.data, "offset_entity": "number.bad_offset"}
+    hass.states.d["number.bad_offset"] = FakeState("0.0", {"min": -2.5, "max": 2.5, "step": 0.1})
+    run(c.async_start())
+    room = c.as_dict()["rooms"][0]
+    assert room["offset"] == 0.0 and room["offset_limits"] == [-2.5, 2.5, 0.1]
+    run(c.async_set_offset("r1", -0.5))
+    assert c.as_dict()["rooms"][0]["offset"] == -0.5
+
+
+def test_copy_program_and_diagnostics(env):
+    clock, hass, c = env
+    c.entry.subentries["r2"] = FakeSub(
+        "Küche", {"name": "Küche", "slug": "kitchen", "climate_entity": "climate.kueche"}
+    )
+    hass.states.d["climate.kueche"] = FakeState("heat")
+    run(c.async_start())
+    prog = c.rooms["r1"].raw_program
+    prog = {**prog, "mon": [{"start": "00:00", "stage": "eco"}]}
+    run(c.async_set_program("r1", prog))
+    run(c.async_copy_program("r1", ["r2"]))
+    assert c.rooms["r2"].raw_program["mon"] == [{"start": "00:00", "stage": "eco"}]
+    diag = c.diagnostics()
+    assert diag["rooms"][0]["runtime"]["last_applied"] is not None
+    assert "holidays" in diag

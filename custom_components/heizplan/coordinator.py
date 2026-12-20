@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
+import json
 import logging
 from typing import Any
 
@@ -21,8 +22,11 @@ from .const import (
     CONF_HOLIDAY_ENTITY,
     CONF_HUMIDITY_SENSOR,
     CONF_NAME,
+    CONF_OFFSET_ENTITY,
     CONF_OPEN_DELAY,
     CONF_PRESENCE,
+    CONF_SCHOOL_ENTITY,
+    CONF_SCHOOL_WEEKEND,
     CONF_TEMP_SENSOR,
     CONF_WINDOWS,
     DEFAULT_AWAY_DELAY,
@@ -31,12 +35,14 @@ from .const import (
     DEFAULT_OPEN_DELAY,
     DOMAIN,
     HOLIDAY_REFRESH_SECONDS,
+    PROBLEM_DELAY_SECONDS,
     STORAGE_VERSION,
     TICK_SECONDS,
 )
 from .logic import (
     DAYS,
     DEFAULT_TEMPS,
+    NO_DAYS,
     STAGES,
     Decision,
     Program,
@@ -52,6 +58,7 @@ from .logic import (
 _LOGGER = logging.getLogger(__name__)
 
 RETRY_SECONDS = 60
+BAD_STATES = ("unavailable", "unknown")
 
 
 @dataclass
@@ -65,6 +72,8 @@ class RoomRuntime:
     windows: list[str]
     temp_sensor: str | None
     humidity_sensor: str | None
+    school_weekend: bool
+    offset_configured: str | None
     # gespeichert
     raw_program: dict[str, Any]
     program: Program
@@ -81,6 +90,15 @@ class RoomRuntime:
     retry_after: datetime | None = None
     current_temperature: float | None = None
     current_humidity: float | None = None
+    offset_entity: str | None = None
+    remote_entity: str | None = None
+    offset: float | None = None
+    offset_limits: tuple[float, float, float] | None = None  # min, max, step
+    remote_measurement: bool | None = None
+    problem_since: datetime | None = None
+    problem: bool = False
+    problems: tuple[str, ...] = ()
+    last_written_at: datetime | None = None
 
 
 class HeizplanCoordinator:
@@ -96,11 +114,13 @@ class HeizplanCoordinator:
         self.vacation_active = False
         self.vacation_until: date | None = None
         self.holidays: set[date] = set()
+        self.school_days: set[date] = set()
         self.holiday_today = False
+        self.school_today = False
         self.away = False
         self._away_since: datetime | None = None
         self._holiday_refreshed: datetime | None = None
-        self._holiday_warned = False
+        self._warned: set[str] = set()
         self._listeners: list[Callable[[], None]] = []
         self._unsubs: list[Callable[[], None]] = []
         self._snapshot: Any = None
@@ -115,6 +135,10 @@ class HeizplanCoordinator:
     @property
     def holiday_entity(self) -> str | None:
         return self._conf.get(CONF_HOLIDAY_ENTITY) or None
+
+    @property
+    def school_entity(self) -> str | None:
+        return self._conf.get(CONF_SCHOOL_ENTITY) or None
 
     @property
     def presence_entities(self) -> list[str]:
@@ -180,6 +204,8 @@ class HeizplanCoordinator:
                 windows=list(data.get(CONF_WINDOWS) or []),
                 temp_sensor=data.get(CONF_TEMP_SENSOR) or None,
                 humidity_sensor=data.get(CONF_HUMIDITY_SENSOR) or None,
+                school_weekend=bool(data.get(CONF_SCHOOL_WEEKEND, False)),
+                offset_configured=data.get(CONF_OFFSET_ENTITY) or None,
                 raw_program=raw,
                 program=program,
                 temps=temps,
@@ -188,12 +214,17 @@ class HeizplanCoordinator:
                 last_applied=saved.get("last_applied"),
             )
             room.window.paused = bool(saved.get("paused", False))
+            self._find_device_entities(room)
             self.rooms[subentry_id] = room
 
         watched = {r.climate for r in self.rooms.values()}
         for r in self.rooms.values():
             watched.update(r.windows)
-            watched.update(e for e in (r.temp_sensor, r.humidity_sensor) if e)
+            watched.update(
+                e
+                for e in (r.temp_sensor, r.humidity_sensor, r.offset_entity, r.remote_entity)
+                if e
+            )
         watched.update(self.presence_entities)
         if self.holiday_entity:
             watched.add(self.holiday_entity)
@@ -205,7 +236,7 @@ class HeizplanCoordinator:
             async_track_time_interval(self.hass, self._tick, timedelta(seconds=TICK_SECONDS))
         )
         self._running = True
-        await self._async_refresh_holidays()
+        await self._async_refresh_calendars()
         await self._async_evaluate()
         self._save()
 
@@ -215,6 +246,27 @@ class HeizplanCoordinator:
             unsub()
         self._unsubs.clear()
         await self._store.async_save(self._serialize())
+
+    def _find_device_entities(self, room: RoomRuntime) -> None:
+        """Offset und Fernmessung am Gerät des Thermostats suchen."""
+        room.offset_entity = room.offset_configured
+        try:
+            from homeassistant.helpers import entity_registry as er
+        except ImportError:  # Testumgebung ohne HA
+            return
+        try:
+            reg = er.async_get(self.hass)
+            entry = reg.async_get(room.climate)
+            if entry is None or not entry.device_id:
+                return
+            for ent in er.async_entries_for_device(reg, entry.device_id):
+                eid = ent.entity_id
+                if room.offset_entity is None and eid.startswith("number.") and "offset" in eid:
+                    room.offset_entity = eid
+                if room.remote_entity is None and eid.startswith("binary_sensor.") and "remote_measurement" in eid:
+                    room.remote_entity = eid
+        except Exception as err:  # noqa: BLE001 - nur Komfort, darf nichts blockieren
+            _LOGGER.debug("Gerätesuche für %s fehlgeschlagen: %s", room.name, err)
 
     # ------------------------------------------------------------------ Speichern
 
@@ -249,50 +301,67 @@ class HeizplanCoordinator:
     async def _tick(self, _now: datetime) -> None:
         await self._async_evaluate()
 
-    # ------------------------------------------------------------------ Feiertage
+    # ------------------------------------------------------------------ Kalender
 
-    async def _async_refresh_holidays(self) -> None:
-        entity = self.holiday_entity
+    def _warn_once(self, key: str, msg: str, *args: Any) -> None:
+        if key not in self._warned:
+            _LOGGER.warning(msg, *args)
+            self._warned.add(key)
+
+    async def _async_calendar_days(self, entity: str, start: datetime, days: int) -> set[date] | None:
+        """Tage mit Ereignissen im Kalender; None bei Fehler."""
+        try:
+            response = await self.hass.services.async_call(
+                "calendar",
+                "get_events",
+                {
+                    "entity_id": entity,
+                    "start_date_time": start.isoformat(),
+                    "end_date_time": (start + timedelta(days=days)).isoformat(),
+                },
+                blocking=True,
+                return_response=True,
+            )
+        except Exception as err:  # noqa: BLE001 - Dienstfehler dürfen nichts blockieren
+            self._warn_once(entity, "Kalender %s nicht abrufbar: %s", entity, err)
+            return None
+        self._warned.discard(entity)
+        found: set[date] = set()
+        for ev in (response or {}).get(entity, {}).get("events", []):
+            found.update(_event_dates(ev))
+        return found
+
+    async def _async_refresh_calendars(self) -> None:
         now = dt_util.now()
         self._holiday_refreshed = now
+        start = dt_util.start_of_local_day(now)
+        failed = False
+
+        entity = self.holiday_entity
         if not entity:
             self.holidays = set()
-            return
-        if entity.startswith("calendar."):
-            start = dt_util.start_of_local_day(now)
-            end = start + timedelta(days=4)
-            try:
-                response = await self.hass.services.async_call(
-                    "calendar",
-                    "get_events",
-                    {
-                        "entity_id": entity,
-                        "start_date_time": start.isoformat(),
-                        "end_date_time": end.isoformat(),
-                    },
-                    blocking=True,
-                    return_response=True,
-                )
-            except Exception as err:  # noqa: BLE001 - Dienstfehler dürfen nichts blockieren
-                if not self._holiday_warned:
-                    _LOGGER.warning("Feiertage aus %s nicht abrufbar: %s", entity, err)
-                    self._holiday_warned = True
-                # Nicht eine Stunde warten (z. B. Kalender beim Start noch nicht geladen)
-                self._holiday_refreshed = now - timedelta(
-                    seconds=HOLIDAY_REFRESH_SECONDS - RETRY_SECONDS
-                )
-                return
-            self._holiday_warned = False
-            found: set[date] = set()
-            events = (response or {}).get(entity, {}).get("events", [])
-            for ev in events:
-                found.update(_event_dates(ev))
-            self.holidays = found
+        elif entity.startswith("calendar."):
+            days = await self._async_calendar_days(entity, start, 9)
+            if days is None:
+                failed = True
+            else:
+                self.holidays = days
         else:
-            # binary_sensor o. ä.: nur "heute" ist bekannt
-            state = self.hass.states.get(entity)
-            today = dt_util.now().date()
-            self.holidays = {today} if state is not None and state.state == "on" else set()
+            self._holiday_for_binary()
+
+        school = self.school_entity
+        if not school:
+            self.school_days = set()
+        else:
+            days = await self._async_calendar_days(school, start, 9)
+            if days is None:
+                failed = True
+            else:
+                self.school_days = days
+
+        if failed:
+            # Nicht eine Stunde warten (z. B. Kalender beim Start noch nicht geladen)
+            self._holiday_refreshed = now - timedelta(seconds=HOLIDAY_REFRESH_SECONDS - RETRY_SECONDS)
 
     def _holiday_for_binary(self) -> None:
         """Bei einem Sensor als Quelle den heutigen Tag laufend nachführen."""
@@ -310,7 +379,7 @@ class HeizplanCoordinator:
             self._away_since = None
             return False
         states = [self.hass.states.get(p) for p in people]
-        known = [s.state for s in states if s is not None and s.state not in ("unknown", "unavailable")]
+        known = [s.state for s in states if s is not None and s.state not in BAD_STATES]
         if not known or any(s == "home" for s in known):
             self._away_since = None
             return False
@@ -319,6 +388,9 @@ class HeizplanCoordinator:
         return (now - self._away_since).total_seconds() >= self.away_delay * 60
 
     # ------------------------------------------------------------------ Auswertung
+
+    def _school_for(self, room: RoomRuntime) -> frozenset[date]:
+        return frozenset(self.school_days) if room.school_weekend else NO_DAYS
 
     async def _async_evaluate(self, force: bool = False) -> None:
         if not self._running:
@@ -330,9 +402,10 @@ class HeizplanCoordinator:
             or (now - self._holiday_refreshed).total_seconds() >= HOLIDAY_REFRESH_SECONDS
             or self._holiday_refreshed.date() != now.date()
         ):
-            await self._async_refresh_holidays()
+            await self._async_refresh_calendars()
         self._holiday_for_binary()
         self.holiday_today = now.date() in self.holidays
+        self.school_today = now.date() in self.school_days
 
         if self.vacation_active and self.vacation_until and now.date() > self.vacation_until:
             self.vacation_active = False
@@ -348,6 +421,7 @@ class HeizplanCoordinator:
             self.vacation_active,
             self.vacation_until,
             self.holiday_today,
+            self.school_today,
             self.away,
             tuple(
                 (
@@ -361,6 +435,11 @@ class HeizplanCoordinator:
                     r.lead,
                     r.current_temperature,
                     r.current_humidity,
+                    r.offset,
+                    r.remote_measurement,
+                    r.problem,
+                    r.problems,
+                    json.dumps(r.raw_program, sort_keys=True),
                 )
                 for r in self.rooms.values()
             ),
@@ -380,16 +459,56 @@ class HeizplanCoordinator:
         except (TypeError, ValueError):
             return None  # unknown / unavailable
 
+    def _read_device_extras(self, room: RoomRuntime) -> None:
+        room.offset = self._read_number(room.offset_entity)
+        room.offset_limits = None
+        if room.offset_entity:
+            st = self.hass.states.get(room.offset_entity)
+            attrs = getattr(st, "attributes", None) or {}
+            try:
+                room.offset_limits = (
+                    float(attrs.get("min", -5)),
+                    float(attrs.get("max", 5)),
+                    float(attrs.get("step", 0.5)),
+                )
+            except (TypeError, ValueError):
+                room.offset_limits = (-5.0, 5.0, 0.5)
+        room.remote_measurement = None
+        if room.remote_entity:
+            st = self.hass.states.get(room.remote_entity)
+            if st is not None and st.state not in BAD_STATES:
+                room.remote_measurement = st.state == "on"
+
+    def _check_problem(self, room: RoomRuntime, now: datetime) -> None:
+        problems: list[str] = []
+        if not room.available:
+            problems.append("thermostat")
+        if room.temp_sensor and room.current_temperature is None:
+            problems.append("temperature_sensor")
+        if problems:
+            if room.problem_since is None:
+                room.problem_since = now
+            room.problems = tuple(problems)
+            room.problem = (now - room.problem_since).total_seconds() >= PROBLEM_DELAY_SECONDS
+        else:
+            room.problem_since = None
+            room.problems = ()
+            room.problem = False
+
     async def _async_evaluate_room(self, room: RoomRuntime, now: datetime, force: bool) -> None:
-        # Raumfühler: nur Anzeige, die Regelung macht das Thermostat selbst
+        # Raumfühler und Geräte-Extras: nur Anzeige, die Regelung macht das Thermostat selbst
         room.current_temperature = self._read_number(room.temp_sensor)
         room.current_humidity = self._read_number(room.humidity_sensor)
+        self._read_device_extras(room)
 
         climate_state = self.hass.states.get(room.climate)
-        room.available = climate_state is not None and climate_state.state not in (
-            "unavailable",
-            "unknown",
-        )
+        was_available = room.available
+        room.available = climate_state is not None and climate_state.state not in BAD_STATES
+        if room.available and not was_available:
+            # Nach Ausfall (z. B. Batteriewechsel) den Planwert einmal neu schreiben
+            room.last_applied = None
+            room.retry_after = None
+        self._check_problem(room, now)
 
         # --- Fensterpause
         if room.windows and room.available:
@@ -407,7 +526,10 @@ class HeizplanCoordinator:
                     room.window.paused = False  # erneut versuchen (open_since bleibt)
                 self._save()
             elif action == "resume":
-                if not await self._call_climate("set_hvac_mode", room, {"hvac_mode": "heat"}):
+                if await self._call_climate("set_hvac_mode", room, {"hvac_mode": "heat"}):
+                    # Thermostat kann nach "Aus" einen anderen Wert haben: Plan neu schreiben
+                    room.last_applied = None
+                else:
                     # Heizung nicht wieder eingeschaltet: pausiert bleiben und neu versuchen
                     room.window.paused = True
                     room.window.closed_since = now - timedelta(seconds=self.close_delay)
@@ -418,6 +540,7 @@ class HeizplanCoordinator:
             room.window.paused = False  # Fenster wurden aus der Konfiguration entfernt
 
         # --- Plan
+        school = self._school_for(room)
         room.decision = decide(
             room.program,
             room.temps,
@@ -426,8 +549,9 @@ class HeizplanCoordinator:
             lead_minutes=room.lead,
             vacation=self.vacation_active,
             away=self.away,
+            school=school,
         )
-        change = next_change(room.program, now, self.holidays)
+        change = next_change(room.program, now, self.holidays, school)
         room.next_change_at, room.next_stage = change if change else (None, None)
 
         if force:
@@ -445,6 +569,7 @@ class HeizplanCoordinator:
         )
         if ok:
             room.last_applied = room.decision.target
+            room.last_written_at = now
             room.retry_after = None
             self._save()
         else:
@@ -493,6 +618,29 @@ class HeizplanCoordinator:
         self._save()
         await self._async_evaluate()
 
+    async def async_copy_program(self, source_id: str, target_ids: list[str]) -> None:
+        source = self.rooms[source_id]
+        for rid in target_ids:
+            if rid == source_id or rid not in self.rooms:
+                continue
+            room = self.rooms[rid]
+            room.program = parse_program(source.raw_program)
+            room.raw_program = program_to_raw(room.program)
+        self._save()
+        await self._async_evaluate()
+
+    async def async_set_offset(self, room_id: str, value: float) -> None:
+        room = self.rooms[room_id]
+        if not room.offset_entity:
+            raise ValueError("Für diesen Raum ist keine Offset-Entität bekannt")
+        await self.hass.services.async_call(
+            "number",
+            "set_value",
+            {"entity_id": room.offset_entity, "value": float(value)},
+            blocking=True,
+        )
+        await self._async_evaluate()
+
     async def async_set_vacation(self, active: bool, until: date | None = None) -> None:
         self.vacation_active = active
         self.vacation_until = until if active else None
@@ -502,13 +650,14 @@ class HeizplanCoordinator:
     async def async_apply_now(self) -> None:
         await self._async_evaluate(force=True)
 
-    # ------------------------------------------------------------------ Karte
+    # ------------------------------------------------------------------ Karte / Diagnose
 
     def as_dict(self) -> dict[str, Any]:
         return {
             "days": list(DAYS),
             "stages": list(STAGES),
             "holiday_today": self.holiday_today,
+            "school_today": self.school_today,
             "away": self.away,
             "vacation": {
                 "active": self.vacation_active,
@@ -533,10 +682,44 @@ class HeizplanCoordinator:
                     "next_stage": r.next_stage,
                     "current_temperature": r.current_temperature,
                     "current_humidity": r.current_humidity,
+                    "school_weekend": r.school_weekend,
+                    "offset_entity": r.offset_entity,
+                    "offset": r.offset,
+                    "offset_limits": list(r.offset_limits) if r.offset_limits else None,
+                    "remote_measurement": r.remote_measurement,
+                    "problem": r.problem,
+                    "problems": list(r.problems),
                 }
                 for r in self.rooms.values()
             ],
         }
+
+    def diagnostics(self) -> dict[str, Any]:
+        data = self.as_dict()
+        data["config"] = {k: v for k, v in self._conf.items()}
+        data["holidays"] = sorted(d.isoformat() for d in self.holidays)
+        data["school_days"] = sorted(d.isoformat() for d in self.school_days)
+        data["holidays_refreshed"] = (
+            self._holiday_refreshed.isoformat() if self._holiday_refreshed else None
+        )
+        for room_dict in data["rooms"]:
+            r = self.rooms[room_dict["id"]]
+            room_dict["runtime"] = {
+                "last_applied": r.last_applied,
+                "last_written_at": r.last_written_at.isoformat() if r.last_written_at else None,
+                "retry_after": r.retry_after.isoformat() if r.retry_after else None,
+                "window": {
+                    "entities": r.windows,
+                    "paused": r.window.paused,
+                    "open_since": r.window.open_since.isoformat() if r.window.open_since else None,
+                    "closed_since": r.window.closed_since.isoformat() if r.window.closed_since else None,
+                },
+                "temperature_entity": r.temp_sensor,
+                "humidity_entity": r.humidity_sensor,
+                "remote_entity": r.remote_entity,
+                "problem_since": r.problem_since.isoformat() if r.problem_since else None,
+            }
+        return data
 
 
 def _event_dates(ev: dict[str, Any]) -> set[date]:

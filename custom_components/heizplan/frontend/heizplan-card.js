@@ -1,27 +1,36 @@
 /* Heizplan-Karte – Wochenplan mit Stufen (Komfort / Eco / Nacht).
- * Läuft ohne Build-Schritt. Daten kommen über die WebSocket-Schnittstelle der Integration.
+ * Läuft ohne Build-Schritt. Daten kommen über die WebSocket-Schnittstelle der Integration
+ * (Abo: heizplan/subscribe, Änderungen erscheinen sofort).
  *
  * Konfiguration (alles optional):
  *   type: custom:heizplan-card
  *   title: Heizplan
- *   room: Schlafzimmer      # Name oder ID; ohne Angabe: alle Räume mit Auswahl
+ *   room: Wohnzimmer      # Name oder ID; ohne Angabe: alle Räume mit Auswahl
  */
-const HP_VERSION = "0.1.1";
+const HP_VERSION = "0.2.0";
+const DAYS_ORDER = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 const DAY_LABEL = { mon: "Mo", tue: "Di", wed: "Mi", thu: "Do", fri: "Fr", sat: "Sa", sun: "So" };
+const DAY_LONG = { mon: "Montag", tue: "Dienstag", wed: "Mittwoch", thu: "Donnerstag", fri: "Freitag", sat: "Samstag", sun: "Sonntag" };
+const STAGES = ["comfort", "eco", "night"];
 const STAGE_LABEL = { comfort: "Komfort", eco: "Eco", night: "Nacht" };
+const STAGE_ICON = { comfort: "mdi:sofa", eco: "mdi:leaf", night: "mdi:weather-night" };
 const STAGE_COLOR = {
-  comfort: "var(--heizplan-comfort, #ff9800)",
-  eco: "var(--heizplan-eco, #4caf50)",
-  night: "var(--heizplan-night, #3f51b5)",
+  comfort: "var(--heizplan-comfort, #f4a020)",
+  eco: "var(--heizplan-eco, #43a047)",
+  night: "var(--heizplan-night, #5c6bc0)",
 };
 const REASON_LABEL = { plan: "nach Plan", vacation: "Urlaubsmodus", away: "alle weg" };
+const PROBLEM_LABEL = { thermostat: "Thermostat nicht erreichbar", temperature_sensor: "Raumfühler liefert keinen Wert" };
 
 const toMin = (s) => {
   const [h, m] = s.split(":").map(Number);
   return h * 60 + m;
 };
+const fromMin = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const fmtTemp = (t) => (t === null || t === undefined ? "–" : `${Number(t).toLocaleString("de-DE", { maximumFractionDigits: 1 })} °C`);
+const num = (v, d = 1) => Number(v).toLocaleString("de-DE", { minimumFractionDigits: 0, maximumFractionDigits: d });
+const fmtTemp = (t) => (t === null || t === undefined ? "–" : `${num(t)} °C`);
+const has = (v) => v !== null && v !== undefined;
 
 class HeizplanCard extends HTMLElement {
   constructor() {
@@ -32,9 +41,12 @@ class HeizplanCard extends HTMLElement {
     this._editDay = null;
     this._draft = null;
     this._copyTo = new Set();
+    this._copyRooms = new Set();
+    this._settingsOpen = false;
     this._error = "";
-    this._busy = false;
-    this._timer = null;
+    this._unsub = null;
+    this._poll = null;
+    this._pendingRender = false;
   }
 
   setConfig(config) {
@@ -45,49 +57,86 @@ class HeizplanCard extends HTMLElement {
   set hass(hass) {
     const first = !this._hass;
     this._hass = hass;
-    if (first) this._load();
+    if (first) this._connect();
   }
 
   connectedCallback() {
-    this._timer = setInterval(() => {
-      if (!this._draft) this._load();
-    }, 20000);
+    if (this._hass && !this._unsub && !this._poll) this._connect();
   }
 
   disconnectedCallback() {
-    clearInterval(this._timer);
+    this._disconnect();
   }
 
   getCardSize() {
-    return 8;
+    return 9;
+  }
+
+  getGridOptions() {
+    return { columns: 12, min_columns: 6 };
   }
 
   static getStubConfig() {
     return { title: "Heizplan" };
   }
 
-  async _load() {
+  // ------------------------------------------------------------ Daten
+
+  async _connect() {
     if (!this._hass) return;
     try {
-      this._data = await this._hass.callWS({ type: "heizplan/get" });
-      this._error = "";
+      this._unsub = await this._hass.connection.subscribeMessage((data) => this._receive(data), {
+        type: "heizplan/subscribe",
+      });
     } catch (e) {
-      this._error = e && e.message ? e.message : "Heizplan nicht erreichbar";
+      // Ältere Integration ohne Abo: alle 20 s abfragen
+      this._load();
+      this._poll = setInterval(() => this._load(), 20000);
     }
-    if (!this._draft) this._render();
+  }
+
+  _disconnect() {
+    if (this._unsub) {
+      Promise.resolve(this._unsub).then((u) => typeof u === "function" && u()).catch(() => {});
+      this._unsub = null;
+    }
+    if (this._poll) {
+      clearInterval(this._poll);
+      this._poll = null;
+    }
+  }
+
+  async _load() {
+    try {
+      this._receive(await this._hass.callWS({ type: "heizplan/get" }));
+    } catch (e) {
+      this._error = (e && e.message) || "Heizplan nicht erreichbar";
+      this._render();
+    }
+  }
+
+  _receive(data) {
+    this._data = data;
+    this._error = "";
+    // Während der Bearbeitung nicht neu zeichnen (Eingaben bleiben erhalten)
+    const focused = this.shadowRoot.activeElement;
+    if (this._draft || (focused && focused.tagName === "INPUT")) {
+      this._pendingRender = true;
+      return;
+    }
+    this._render();
   }
 
   async _call(msg) {
-    this._busy = true;
     try {
       this._data = await this._hass.callWS(msg);
       this._error = "";
       return true;
     } catch (e) {
-      this._error = e && e.message ? e.message : "Fehler";
+      this._error = (e && e.message) || "Fehler";
       return false;
     } finally {
-      this._busy = false;
+      this._render();
     }
   }
 
@@ -103,23 +152,15 @@ class HeizplanCard extends HTMLElement {
     return rooms.find((r) => r.id === this._roomId) || rooms[0] || null;
   }
 
-  _bar(blocks) {
-    const segs = blocks
-      .map((b, i) => {
-        const start = toMin(b.start);
-        const end = i + 1 < blocks.length ? toMin(blocks[i + 1].start) : 1440;
-        return `<div class="seg" style="left:${(start / 1440) * 100}%;width:${((end - start) / 1440) * 100}%;background:${STAGE_COLOR[b.stage]}"
-          title="${b.start}–${end === 1440 ? "24:00" : String(Math.floor(end / 60)).padStart(2, "0") + ":" + String(end % 60).padStart(2, "0")} ${STAGE_LABEL[b.stage]}"></div>`;
-      })
-      .join("");
-    return `<div class="bar">${segs}</div>`;
-  }
+  // ------------------------------------------------------------ Darstellung
 
   _render() {
+    this._pendingRender = false;
     const root = this.shadowRoot;
     const title = (this._config && this._config.title) || "Heizplan";
     if (!this._data) {
-      root.innerHTML = `${this._style()}<ha-card header="${esc(title)}"><div class="pad">${esc(this._error || "Lade …")}</div></ha-card>`;
+      root.innerHTML = `${this._style()}<ha-card><div class="head"><div class="title">${esc(title)}</div></div>
+        <div class="empty">${esc(this._error || "Lade …")}</div></ha-card>`;
       return;
     }
     const d = this._data;
@@ -128,129 +169,260 @@ class HeizplanCard extends HTMLElement {
     if (room) this._roomId = room.id;
 
     const chips = [];
-    if (d.holiday_today) chips.push(`<span class="chip">Feiertag – Sonntagsplan</span>`);
-    if (d.away) chips.push(`<span class="chip">Alle weg</span>`);
-    const v = d.vacation;
-    const vac = `<div class="row vac">
-      <label class="sw"><input type="checkbox" id="vac" ${v.active ? "checked" : ""}> Urlaubsmodus</label>
-      <span class="grow"></span>
-      <label>bis <input type="date" id="vacuntil" value="${v.until || ""}"></label>
-    </div>`;
+    if (d.holiday_today) chips.push(`<span class="chip"><ha-icon icon="mdi:party-popper"></ha-icon>Feiertag · Sonntagsplan</span>`);
+    if (d.school_today) chips.push(`<span class="chip"><ha-icon icon="mdi:school-outline"></ha-icon>Schulferien</span>`);
+    if (d.away) chips.push(`<span class="chip"><ha-icon icon="mdi:home-export-outline"></ha-icon>Alle weg</span>`);
+    if (d.vacation.active) chips.push(`<span class="chip warn"><ha-icon icon="mdi:palm-tree"></ha-icon>Urlaub</span>`);
 
-    let body = "";
+    let body;
     if (!room) {
-      body = `<div class="pad">Noch kein Raum angelegt. Unter Einstellungen → Geräte & Dienste → Heizplan „Raum hinzufügen“.</div>`;
+      body = `<div class="empty">Noch kein Raum angelegt.<br><span class="muted">Einstellungen → Geräte & Dienste → Heizplan → „Raum hinzufügen“</span></div>`;
     } else {
-      const tabs =
-        rooms.length > 1
-          ? `<div class="tabs">${rooms
-              .map((r) => `<button class="tab ${r.id === room.id ? "on" : ""}" data-room="${r.id}">${esc(r.name)}</button>`)
-              .join("")}</div>`
-          : "";
-      const status = `<div class="status">
-        <div class="big">${fmtTemp(room.target)}</div>
-        <div>
-          <div><span class="dot" style="background:${STAGE_COLOR[room.stage] || "#999"}"></span><b>${STAGE_LABEL[room.stage] || "–"}</b>
-            <span class="muted">· ${REASON_LABEL[room.reason] || ""}</span></div>
-          ${this._reading(room)}
-          <div class="muted">${room.paused ? "Fenster offen – Heizung pausiert" : room.available ? "" : "Thermostat nicht erreichbar"}
-          ${room.next_change ? `Nächster Wechsel: ${this._fmtNext(room.next_change)} → ${STAGE_LABEL[room.next_stage] || ""}` : ""}</div>
-        </div>
-        <span class="grow"></span>
-        <label class="sw"><input type="checkbox" id="active" ${room.active ? "checked" : ""}> Plan aktiv</label>
-      </div>`;
-      const temps = `<div class="row temps">
-        ${["comfort", "eco", "night"]
-          .map(
-            (s) => `<label><span class="dot" style="background:${STAGE_COLOR[s]}"></span>${STAGE_LABEL[s]}
-              <input type="number" step="0.5" min="5" max="30" data-temp="${s}" value="${room.temps[s]}"> °C</label>`
-          )
-          .join("")}
-        <label>Vorheizen <input type="number" step="5" min="0" max="180" id="lead" value="${room.lead}"> min</label>
-      </div>`;
-      const week = d.days
-        .map((day) => {
-          const blocks = room.program[day];
-          return `<div class="day ${this._editDay === day ? "sel" : ""}" data-day="${day}">
-            <span class="dl">${DAY_LABEL[day]}</span>${this._bar(blocks)}</div>`;
-        })
-        .join("");
-      const scale = `<div class="day scale"><span class="dl"></span><div class="bar ticks">${[0, 6, 12, 18, 24]
-        .map((h) => `<span style="left:${(h / 24) * 100}%">${h}</span>`)
-        .join("")}</div></div>`;
-      const legend = `<div class="legend">${["comfort", "eco", "night"]
-        .map((s) => `<span><span class="dot" style="background:${STAGE_COLOR[s]}"></span>${STAGE_LABEL[s]}</span>`)
-        .join("")}<span class="muted">Feiertage gelten wie Sonntag · Tag antippen zum Bearbeiten</span></div>`;
-      body = `${tabs}${status}${temps}<div class="week">${week}${scale}</div>${legend}${this._editor(room)}`;
+      body = [
+        rooms.length > 1 ? this._tabs(rooms, room) : "",
+        this._hero(room),
+        this._infoRow(room),
+        this._week(room),
+        this._editor(room),
+        this._settings(room, rooms),
+      ].join("");
     }
 
     root.innerHTML = `${this._style()}<ha-card>
-      <div class="head"><div class="title">${esc(title)}</div><span class="grow"></span>${chips.join("")}</div>
-      ${body}${vac}
-      ${this._error ? `<div class="err">${esc(this._error)}</div>` : ""}
+      <div class="head"><div class="title">${esc(title)}</div><div class="chips">${chips.join("")}</div></div>
+      ${body}
+      ${this._vacation(d.vacation)}
+      ${this._error ? `<div class="err"><ha-icon icon="mdi:alert-circle-outline"></ha-icon>${esc(this._error)}</div>` : ""}
     </ha-card>`;
-    this._bind();
+    this._bind(room, rooms);
   }
 
-  _reading(room) {
-    const parts = [];
-    if (room.current_temperature !== null && room.current_temperature !== undefined) parts.push(`Raum ${fmtTemp(room.current_temperature)}`);
-    if (room.current_humidity !== null && room.current_humidity !== undefined)
-      parts.push(`${Number(room.current_humidity).toLocaleString("de-DE", { maximumFractionDigits: 0 })} % Feuchte`);
-    return parts.length ? `<div class="muted">${parts.join(" · ")}</div>` : "";
+  _tabs(rooms, room) {
+    return `<div class="tabs" role="tablist">${rooms
+      .map(
+        (r) => `<button class="tab ${r.id === room.id ? "on" : ""}" data-room="${r.id}" role="tab" aria-selected="${r.id === room.id}">
+          <span class="dot" style="background:${STAGE_COLOR[r.stage] || "var(--disabled-text-color)"}"></span>${esc(r.name)}
+          ${r.problem ? `<ha-icon class="tabwarn" icon="mdi:alert"></ha-icon>` : ""}</button>`
+      )
+      .join("")}</div>`;
   }
 
-  _fmtNext(iso) {
-    const t = new Date(iso);
+  _hero(room) {
+    let status = REASON_LABEL[room.reason] || "";
+    let statusCls = "";
+    if (!room.active) {
+      status = "Plan pausiert – es wird nichts geschrieben";
+      statusCls = "muted";
+    } else if (room.paused) {
+      status = "Fenster offen – Heizung pausiert";
+      statusCls = "warn";
+    } else if (!room.available) {
+      status = "Thermostat nicht erreichbar";
+      statusCls = "warn";
+    }
+    const next = room.next_change
+      ? `<div class="next"><ha-icon icon="mdi:clock-outline"></ha-icon>ab ${this._fmtNext(room.next_change)} ${STAGE_LABEL[room.next_stage] || ""}</div>`
+      : "";
+    const ist = has(room.current_temperature)
+      ? `<div class="big">${num(room.current_temperature)}<span class="unit">°C</span></div><div class="caption">im Raum</div>`
+      : `<div class="big dim">–</div><div class="caption">kein Raumfühler</div>`;
+    return `<div class="hero">
+      <div class="ist">${ist}</div>
+      <div class="soll">
+        <div class="stage" style="--c:${STAGE_COLOR[room.stage] || "var(--disabled-text-color)"}">
+          <ha-icon icon="${STAGE_ICON[room.stage] || "mdi:thermostat"}"></ha-icon>
+          <span>${STAGE_LABEL[room.stage] || "–"}</span><b>${fmtTemp(room.target)}</b>
+        </div>
+        <div class="status ${statusCls}">${esc(status)}</div>
+        ${next}
+      </div>
+      <label class="toggle" title="Plan für diesen Raum an/aus">
+        <input type="checkbox" id="active" ${room.active ? "checked" : ""}><span class="track"><span class="knob"></span></span>
+        <span class="tlabel">Plan</span>
+      </label>
+    </div>`;
+  }
+
+  _infoRow(room) {
+    const items = [];
+    if (has(room.current_humidity)) items.push(`<span class="info"><ha-icon icon="mdi:water-percent"></ha-icon>${num(room.current_humidity, 0)} %</span>`);
+    if (room.remote_measurement !== null && room.remote_measurement !== undefined) {
+      items.push(
+        `<span class="info ${room.remote_measurement ? "" : "off"}"><ha-icon icon="mdi:access-point${room.remote_measurement ? "" : "-off"}"></ha-icon>Fernmessung ${room.remote_measurement ? "an" : "aus"}</span>`
+      );
+    }
+    if (has(room.offset)) {
+      const bad = room.remote_measurement && Number(room.offset) !== 0;
+      items.push(`<span class="info ${bad ? "warn" : ""}"><ha-icon icon="mdi:plus-minus-variant"></ha-icon>Offset ${room.offset > 0 ? "+" : ""}${num(room.offset)} K</span>`);
+    }
+    if (room.school_weekend) items.push(`<span class="info"><ha-icon icon="mdi:school-outline"></ha-icon>Ferien = Wochenende</span>`);
+    if (room.problem) {
+      const txt = (room.problems || []).map((p) => PROBLEM_LABEL[p] || p).join(", ");
+      items.push(`<span class="info warn"><ha-icon icon="mdi:alert"></ha-icon>${esc(txt)}</span>`);
+    }
+    return items.length ? `<div class="inforow">${items.join("")}</div>` : "";
+  }
+
+  _todayKey() {
+    const d = this._data;
+    const js = new Date().getDay(); // 0 = So
+    const key = DAYS_ORDER[(js + 6) % 7];
+    if (d.holiday_today) return "sun";
+    if (d.school_today && this._current() && this._current().school_weekend && js >= 1 && js <= 5) return "sat";
+    return key;
+  }
+
+  _week(room) {
+    const realToday = DAYS_ORDER[(new Date().getDay() + 6) % 7];
+    const usedPlan = this._todayKey();
     const now = new Date();
-    const sameDay = t.toDateString() === now.toDateString();
-    const time = t.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
-    return sameDay ? time : `${t.toLocaleDateString("de-DE", { weekday: "short" })} ${time}`;
+    const nowPct = ((now.getHours() * 60 + now.getMinutes()) / 1440) * 100;
+    const rows = DAYS_ORDER.map((day) => {
+      const isToday = day === realToday;
+      const blocks = isToday ? room.program[usedPlan] : room.program[day];
+      const note = isToday && usedPlan !== day ? `<span class="note">${DAY_LABEL[usedPlan]}-Plan</span>` : "";
+      return `<button class="day ${isToday ? "today" : ""} ${this._editDay === day ? "sel" : ""}" data-day="${day}" aria-label="${DAY_LONG[day]} bearbeiten">
+          <span class="dl">${DAY_LABEL[day]}</span>
+          <span class="bar">${this._segments(blocks)}${isToday ? `<span class="now" style="left:${nowPct}%"></span>` : ""}</span>
+          ${note}
+        </button>`;
+    }).join("");
+    const scale = `<div class="scale"><span class="dl"></span><span class="ticks">${[0, 6, 12, 18, 24]
+      .map((h) => `<span style="left:${(h / 24) * 100}%">${h}</span>`)
+      .join("")}</span></div>`;
+    const legend = `<div class="legend">${STAGES.map(
+      (s) => `<span><span class="dot" style="background:${STAGE_COLOR[s]}"></span>${STAGE_LABEL[s]} ${fmtTemp(room.temps[s])}</span>`
+    ).join("")}</div>`;
+    return `<div class="section"><div class="stitle">Wochenplan <span class="muted">· Tag antippen zum Bearbeiten</span></div>
+      <div class="week">${rows}${scale}</div>${legend}</div>`;
+  }
+
+  _segments(blocks) {
+    return blocks
+      .map((b, i) => {
+        const start = toMin(b.start);
+        const end = i + 1 < blocks.length ? toMin(blocks[i + 1].start) : 1440;
+        return `<span class="seg" style="left:${(start / 1440) * 100}%;width:${((end - start) / 1440) * 100}%;background:${STAGE_COLOR[b.stage]}"
+          title="${b.start}–${end === 1440 ? "24:00" : fromMin(end)} ${STAGE_LABEL[b.stage]}"></span>`;
+      })
+      .join("");
   }
 
   _editor(room) {
     if (!this._editDay || !this._draft) return "";
     const day = this._editDay;
-    const blocks = this._draft;
-    const rows = blocks
-      .map(
-        (b, i) => `<div class="brow" data-i="${i}">
-        <input type="time" data-f="start" value="${b.start}" ${i === 0 ? "disabled" : ""}>
-        <select data-f="stage">${["comfort", "eco", "night"]
-          .map((s) => `<option value="${s}" ${b.stage === s ? "selected" : ""}>${STAGE_LABEL[s]} (${fmtTemp(room.temps[s])})</option>`)
-          .join("")}</select>
-        <button class="ic" data-act="del" ${i === 0 ? "disabled" : ""} title="Block löschen">✕</button>
-      </div>`
-      )
+    const rows = this._draft
+      .map((b, i) => {
+        const seg = STAGES.map(
+          (s) => `<button class="sbtn ${b.stage === s ? "on" : ""}" style="--c:${STAGE_COLOR[s]}" data-i="${i}" data-stage="${s}">
+            <ha-icon icon="${STAGE_ICON[s]}"></ha-icon><span>${STAGE_LABEL[s]}</span></button>`
+        ).join("");
+        return `<div class="brow">
+          ${i === 0 ? `<span class="t0">00:00</span>` : `<input type="time" data-i="${i}" value="${b.start}" aria-label="Beginn">`}
+          <div class="seggroup">${seg}</div>
+          ${i === 0 ? `<span class="delph"></span>` : `<button class="icon" data-del="${i}" aria-label="Block löschen"><ha-icon icon="mdi:delete-outline"></ha-icon></button>`}
+        </div>`;
+      })
       .join("");
-    const copies = this._data.days
-      .filter((x) => x !== day)
-      .map((x) => `<label class="cp"><input type="checkbox" data-copy="${x}" ${this._copyTo.has(x) ? "checked" : ""}>${DAY_LABEL[x]}</label>`)
+    const others = DAYS_ORDER.filter((x) => x !== day);
+    const copies = others
+      .map((x) => `<button class="pill ${this._copyTo.has(x) ? "on" : ""}" data-copy="${x}">${DAY_LABEL[x]}</button>`)
       .join("");
     return `<div class="editor">
-      <div class="etitle">${DAY_LABEL[day]} bearbeiten</div>
+      <div class="etitle"><ha-icon icon="mdi:pencil"></ha-icon>${DAY_LONG[day]} bearbeiten</div>
       ${rows}
-      <div class="row"><button data-act="add">+ Block</button><span class="grow"></span>
-        <span class="muted">Auch übernehmen für:</span>${copies}</div>
-      <div class="row end"><button data-act="cancel">Abbrechen</button><button class="primary" data-act="save">Speichern</button></div>
+      <button class="add" data-act="add"><ha-icon icon="mdi:plus"></ha-icon>Zeitblock hinzufügen</button>
+      <div class="copy"><span class="muted">Auch für:</span>${copies}
+        <button class="pill ghost" data-quick="work">Mo–Fr</button><button class="pill ghost" data-quick="weekend">Sa–So</button><button class="pill ghost" data-quick="all">alle</button></div>
+      <div class="actions"><button class="btn" data-act="cancel">Abbrechen</button><button class="btn primary" data-act="save">Speichern</button></div>
     </div>`;
   }
 
-  _bind() {
+  _stepper(id, value, unit, label, icon, color) {
+    return `<div class="setrow">
+      <span class="slabel">${icon ? `<ha-icon icon="${icon}" style="color:${color || "inherit"}"></ha-icon>` : ""}${label}</span>
+      <div class="stepper">
+        <button class="icon" data-step="${id}" data-dir="-1" aria-label="${label} verringern"><ha-icon icon="mdi:minus"></ha-icon></button>
+        <span class="sval">${value}${unit ? ` <small>${unit}</small>` : ""}</span>
+        <button class="icon" data-step="${id}" data-dir="1" aria-label="${label} erhöhen"><ha-icon icon="mdi:plus"></ha-icon></button>
+      </div>
+    </div>`;
+  }
+
+  _settings(room, rooms) {
+    const open = this._settingsOpen;
+    let inner = "";
+    if (open) {
+      const temps = STAGES.map((s) => this._stepper(`temp:${s}`, num(room.temps[s]), "°C", STAGE_LABEL[s], STAGE_ICON[s], STAGE_COLOR[s])).join("");
+      const lead = this._stepper("lead", room.lead, "min", "Vorheizen", "mdi:timer-sand");
+      let offset = "";
+      if (room.offset_entity) {
+        const bad = room.remote_measurement && Number(room.offset) !== 0;
+        offset = `${this._stepper("offset", has(room.offset) ? (room.offset > 0 ? "+" : "") + num(room.offset) : "–", "K", "Offset", "mdi:plus-minus-variant")}
+          <div class="hint ${bad ? "warn" : ""}">${
+            bad
+              ? "Achtung: Bei aktiver Fernmessung regelt das Thermostat mit Raumwert + Offset. Ein Offset ≠ 0 verfälscht die Regelung."
+              : room.remote_measurement
+              ? "Fernmessung ist an – Offset sollte 0 bleiben."
+              : "Korrigiert die Messung am Thermostat."
+          }</div>`;
+      }
+      const otherRooms = rooms.filter((r) => r.id !== room.id);
+      const copy = otherRooms.length
+        ? `<div class="sub">Wochenplan von ${esc(room.name)} übernehmen für</div>
+           <div class="copy">${otherRooms
+             .map((r) => `<button class="pill ${this._copyRooms.has(r.id) ? "on" : ""}" data-copyroom="${r.id}">${esc(r.name)}</button>`)
+             .join("")}
+           <button class="btn small" data-act="copyrooms" ${this._copyRooms.size ? "" : "disabled"}>Übernehmen</button></div>`
+        : "";
+      inner = `<div class="settings">
+        <div class="sub">Temperaturen</div>${temps}
+        <div class="sub">Steuerung</div>${lead}${offset}
+        ${copy}
+      </div>`;
+    }
+    return `<button class="expander" data-act="settings" aria-expanded="${open}">
+        <ha-icon icon="mdi:tune-variant"></ha-icon><span>Einstellungen</span><ha-icon class="chev" icon="mdi:chevron-${open ? "up" : "down"}"></ha-icon>
+      </button>${inner}`;
+  }
+
+  _vacation(v) {
+    return `<div class="vac">
+      <label class="toggle"><input type="checkbox" id="vac" ${v.active ? "checked" : ""}><span class="track"><span class="knob"></span></span>
+        <span class="tlabel"><ha-icon icon="mdi:palm-tree"></ha-icon>Urlaubsmodus</span></label>
+      <label class="until">bis <input type="date" id="vacuntil" value="${v.until || ""}"></label>
+    </div>`;
+  }
+
+  _fmtNext(iso) {
+    const t = new Date(iso);
+    const now = new Date();
+    const time = t.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+    if (t.toDateString() === now.toDateString()) return time;
+    const tomorrow = new Date(now);
+    tomorrow.setDate(now.getDate() + 1);
+    if (t.toDateString() === tomorrow.toDateString()) return `morgen ${time}`;
+    return `${t.toLocaleDateString("de-DE", { weekday: "short" })} ${time}`;
+  }
+
+  // ------------------------------------------------------------ Bedienung
+
+  _bind(room, rooms) {
     const $ = (sel) => this.shadowRoot.querySelector(sel);
     const $$ = (sel) => this.shadowRoot.querySelectorAll(sel);
-    const room = this._current();
+    const on = (el, ev, fn) => el && el.addEventListener(ev, fn);
 
     $$(".tab").forEach((b) =>
-      b.addEventListener("click", () => {
+      on(b, "click", () => {
         this._roomId = b.dataset.room;
         this._editDay = null;
         this._draft = null;
+        this._copyRooms = new Set();
         this._render();
       })
     );
     $$(".day[data-day]").forEach((el) =>
-      el.addEventListener("click", () => {
+      on(el, "click", () => {
         if (!room) return;
         this._editDay = el.dataset.day;
         this._draft = JSON.parse(JSON.stringify(room.program[this._editDay]));
@@ -258,149 +430,260 @@ class HeizplanCard extends HTMLElement {
         this._render();
       })
     );
-    const vac = $("#vac");
-    if (vac)
-      vac.addEventListener("change", async () => {
-        const until = $("#vacuntil").value || null;
-        await this._call({ type: "heizplan/set_vacation", active: vac.checked, until: vac.checked ? until : null });
-        this._render();
-      });
-    const vu = $("#vacuntil");
-    if (vu)
-      vu.addEventListener("change", async () => {
-        await this._call({ type: "heizplan/set_vacation", active: true, until: vu.value || null });
-        this._render();
-      });
-    const act = $("#active");
-    if (act)
-      act.addEventListener("change", async () => {
-        await this._call({ type: "heizplan/set_room", room_id: room.id, active: act.checked });
-        this._render();
-      });
-    $$("input[data-temp]").forEach((inp) =>
-      inp.addEventListener("change", async () => {
-        const val = parseFloat(inp.value);
-        if (isNaN(val)) return;
-        await this._call({ type: "heizplan/set_room", room_id: room.id, temps: { [inp.dataset.temp]: val } });
+    on($("#active"), "change", (e) => this._call({ type: "heizplan/set_room", room_id: room.id, active: e.target.checked }));
+    on($("#vac"), "change", (e) => {
+      const until = $("#vacuntil").value || null;
+      this._call({ type: "heizplan/set_vacation", active: e.target.checked, until: e.target.checked ? until : null });
+    });
+    on($("#vacuntil"), "change", (e) => this._call({ type: "heizplan/set_vacation", active: true, until: e.target.value || null }));
+    on($('[data-act="settings"]'), "click", () => {
+      this._settingsOpen = !this._settingsOpen;
+      this._render();
+    });
+
+    // Einstellungen
+    $$("[data-step]").forEach((b) =>
+      on(b, "click", () => {
+        const dir = Number(b.dataset.dir);
+        const [kind, stage] = b.dataset.step.split(":");
+        if (kind === "temp") {
+          const v = Math.min(30, Math.max(5, room.temps[stage] + 0.5 * dir));
+          this._call({ type: "heizplan/set_room", room_id: room.id, temps: { [stage]: v } });
+        } else if (kind === "lead") {
+          const v = Math.min(180, Math.max(0, room.lead + 5 * dir));
+          this._call({ type: "heizplan/set_room", room_id: room.id, lead: v });
+        } else if (kind === "offset") {
+          const [mn, mx, st] = room.offset_limits || [-5, 5, 0.5];
+          const cur = has(room.offset) ? Number(room.offset) : 0;
+          const v = Math.round(Math.min(mx, Math.max(mn, cur + st * dir)) * 100) / 100;
+          this._call({ type: "heizplan/set_offset", room_id: room.id, value: v });
+        }
+      })
+    );
+    $$("[data-copyroom]").forEach((b) =>
+      on(b, "click", () => {
+        const id = b.dataset.copyroom;
+        this._copyRooms.has(id) ? this._copyRooms.delete(id) : this._copyRooms.add(id);
         this._render();
       })
     );
-    const lead = $("#lead");
-    if (lead)
-      lead.addEventListener("change", async () => {
-        const val = parseInt(lead.value, 10);
-        if (isNaN(val)) return;
-        await this._call({ type: "heizplan/set_room", room_id: room.id, lead: val });
+    on($('[data-act="copyrooms"]'), "click", async () => {
+      const names = rooms.filter((r) => this._copyRooms.has(r.id)).map((r) => r.name).join(", ");
+      if (!confirm(`Wochenplan von ${room.name} für ${names} übernehmen? Deren bisherige Pläne werden ersetzt.`)) return;
+      const ok = await this._call({ type: "heizplan/copy_program", source_room_id: room.id, target_room_ids: [...this._copyRooms] });
+      if (ok) {
+        this._copyRooms = new Set();
         this._render();
-      });
+      }
+    });
 
     // Editor
-    $$(".brow").forEach((row) => {
-      const i = Number(row.dataset.i);
-      row.querySelectorAll("[data-f]").forEach((f) =>
-        f.addEventListener("change", () => {
-          this._draft[i][f.dataset.f] = f.value;
-        })
-      );
-      const del = row.querySelector('[data-act="del"]');
-      if (del)
-        del.addEventListener("click", () => {
-          this._draft.splice(i, 1);
-          this._render();
-        });
-    });
-    $$("input[data-copy]").forEach((c) =>
-      c.addEventListener("change", () => (c.checked ? this._copyTo.add(c.dataset.copy) : this._copyTo.delete(c.dataset.copy)))
+    $$(".brow input[type=time]").forEach((inp) =>
+      on(inp, "change", () => {
+        this._draft[Number(inp.dataset.i)].start = inp.value;
+      })
     );
-    const add = $('[data-act="add"]');
-    if (add)
-      add.addEventListener("click", () => {
-        const last = this._draft[this._draft.length - 1];
-        const lm = toMin(last.start);
-        const next = Math.min(lm + 60, 1439);
-        const hh = String(Math.floor(next / 60)).padStart(2, "0");
-        const mm = String(next % 60).padStart(2, "0");
-        this._draft.push({ start: `${hh}:${mm}`, stage: last.stage === "comfort" ? "eco" : "comfort" });
+    $$(".sbtn").forEach((b) =>
+      on(b, "click", () => {
+        this._draft[Number(b.dataset.i)].stage = b.dataset.stage;
         this._render();
-      });
-    const cancel = $('[data-act="cancel"]');
-    if (cancel)
-      cancel.addEventListener("click", () => {
+      })
+    );
+    $$("[data-del]").forEach((b) =>
+      on(b, "click", () => {
+        this._draft.splice(Number(b.dataset.del), 1);
+        this._render();
+      })
+    );
+    $$("[data-copy]").forEach((b) =>
+      on(b, "click", () => {
+        const x = b.dataset.copy;
+        this._copyTo.has(x) ? this._copyTo.delete(x) : this._copyTo.add(x);
+        this._render();
+      })
+    );
+    $$("[data-quick]").forEach((b) =>
+      on(b, "click", () => {
+        const set = { work: ["mon", "tue", "wed", "thu", "fri"], weekend: ["sat", "sun"], all: DAYS_ORDER }[b.dataset.quick];
+        set.filter((x) => x !== this._editDay).forEach((x) => this._copyTo.add(x));
+        this._render();
+      })
+    );
+    on($('[data-act="add"]'), "click", () => {
+      const last = this._draft[this._draft.length - 1];
+      const next = Math.min(toMin(last.start) + 60, 1439);
+      this._draft.push({ start: fromMin(next), stage: last.stage === "comfort" ? "eco" : "comfort" });
+      this._render();
+    });
+    on($('[data-act="cancel"]'), "click", () => {
+      this._editDay = null;
+      this._draft = null;
+      this._render();
+    });
+    on($('[data-act="save"]'), "click", async () => {
+      const blocks = this._draft.slice().sort((a, b) => toMin(a.start) - toMin(b.start));
+      const program = JSON.parse(JSON.stringify(room.program));
+      program[this._editDay] = blocks;
+      for (const d of this._copyTo) program[d] = JSON.parse(JSON.stringify(blocks));
+      const draft = this._draft;
+      this._draft = null; // damit _call neu zeichnet
+      const ok = await this._call({ type: "heizplan/set_program", room_id: room.id, program });
+      if (ok) {
         this._editDay = null;
-        this._draft = null;
-        this._render();
-      });
-    const save = $('[data-act="save"]');
-    if (save)
-      save.addEventListener("click", async () => {
-        const blocks = this._draft.slice().sort((a, b) => toMin(a.start) - toMin(b.start));
-        const program = JSON.parse(JSON.stringify(room.program));
-        program[this._editDay] = blocks;
-        for (const d of this._copyTo) program[d] = JSON.parse(JSON.stringify(blocks));
-        const ok = await this._call({ type: "heizplan/set_program", room_id: room.id, program });
-        if (ok) {
-          this._editDay = null;
-          this._draft = null;
-        }
-        this._render();
-      });
+      } else {
+        this._draft = draft;
+      }
+      this._render();
+    });
+    if (this._pendingRender && !this._draft) this._render();
   }
 
   _style() {
     return `<style>
-      :host { display:block; }
-      .pad { padding:16px; }
-      .head { display:flex; align-items:center; gap:8px; padding:12px 16px 0; }
-      .title { font-size:1.2em; font-weight:500; }
-      .grow { flex:1; }
-      .chip { background:var(--secondary-background-color); border-radius:12px; padding:2px 10px; font-size:.8em; }
-      .tabs { display:flex; flex-wrap:wrap; gap:6px; padding:12px 16px 0; }
-      .tab { border:1px solid var(--divider-color); background:transparent; color:var(--primary-text-color);
-             border-radius:16px; padding:4px 12px; cursor:pointer; font:inherit; }
+      :host { display:block; --hp-radius: 12px; --hp-gap: 12px; container-type:inline-size; }
+      ha-card { overflow:hidden; }
+      ha-icon { --mdc-icon-size: 18px; }
+      .muted { color:var(--secondary-text-color); }
+      .head { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:16px 16px 4px; }
+      .title { font-size:1.25em; font-weight:500; flex:1; }
+      .chips { display:flex; gap:6px; flex-wrap:wrap; }
+      .chip { display:inline-flex; align-items:center; gap:4px; background:var(--secondary-background-color); border-radius:999px; padding:4px 10px; font-size:.8em; }
+      .chip ha-icon { --mdc-icon-size:16px; }
+      .chip.warn { background:color-mix(in srgb, var(--warning-color, #ffa600) 20%, transparent); }
+      .empty { padding:24px 16px; text-align:center; line-height:1.6; }
+
+      .tabs { display:flex; gap:6px; padding:8px 16px 0; overflow-x:auto; scrollbar-width:none; }
+      .tab { display:inline-flex; align-items:center; gap:6px; flex:none; min-height:36px; border:1px solid var(--divider-color);
+             background:transparent; color:var(--primary-text-color); border-radius:999px; padding:0 14px; cursor:pointer; font:inherit; }
       .tab.on { background:var(--primary-color); color:var(--text-primary-color,#fff); border-color:var(--primary-color); }
-      .status { display:flex; align-items:center; gap:14px; padding:14px 16px 4px; }
-      .big { font-size:2em; font-weight:300; min-width:4.2em; }
-      .muted { color:var(--secondary-text-color); font-size:.85em; }
-      .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:6px; }
-      .row { display:flex; align-items:center; gap:12px; padding:6px 16px; flex-wrap:wrap; }
-      .row.end { justify-content:flex-end; }
-      .temps input[type=number], .vac input[type=date] { width:5em; font:inherit; background:var(--card-background-color);
-        color:var(--primary-text-color); border:1px solid var(--divider-color); border-radius:6px; padding:3px 6px; }
-      .vac input[type=date] { width:auto; }
-      .week { padding:8px 16px; }
-      .day { display:flex; align-items:center; gap:8px; margin:4px 0; cursor:pointer; border-radius:8px; padding:2px 4px; }
-      .day.sel { background:var(--secondary-background-color); }
-      .day.scale { cursor:default; margin:0; }
-      .dl { width:1.8em; font-size:.9em; color:var(--secondary-text-color); }
-      .bar { position:relative; flex:1; height:22px; border-radius:6px; overflow:hidden; background:var(--divider-color); }
-      .bar.ticks { height:14px; background:none; overflow:visible; }
-      .bar.ticks span { position:absolute; transform:translateX(-50%); font-size:.7em; color:var(--secondary-text-color); }
+      .tab .tabwarn { color:var(--warning-color,#ffa600); --mdc-icon-size:16px; }
+      .tab.on .tabwarn { color:inherit; }
+      .dot { display:inline-block; width:10px; height:10px; border-radius:50%; flex:none; }
+
+      .hero { display:grid; grid-template-columns:auto 1fr auto; gap:16px; align-items:center; padding:16px; }
+      .ist { text-align:center; min-width:96px; }
+      .big { font-size:2.6em; font-weight:300; line-height:1; }
+      .big.dim { color:var(--disabled-text-color); }
+      .unit { font-size:.45em; margin-left:2px; vertical-align:top; }
+      .caption { font-size:.8em; color:var(--secondary-text-color); margin-top:4px; }
+      .soll { display:flex; flex-direction:column; gap:4px; min-width:0; }
+      .stage { display:inline-flex; align-items:center; gap:6px; align-self:flex-start; padding:6px 12px; border-radius:999px;
+               background:color-mix(in srgb, var(--c) 18%, transparent); color:var(--primary-text-color); }
+      .stage ha-icon { color:var(--c); }
+      .stage b { font-weight:600; margin-left:4px; }
+      .status { font-size:.9em; color:var(--secondary-text-color); }
+      .status.warn { color:var(--warning-color,#ffa600); font-weight:500; }
+      .next { display:flex; align-items:center; gap:4px; font-size:.85em; color:var(--secondary-text-color); }
+      .next ha-icon { --mdc-icon-size:16px; }
+
+      .toggle { display:inline-flex; align-items:center; gap:8px; cursor:pointer; user-select:none; }
+      .toggle input { position:absolute; opacity:0; width:0; height:0; }
+      .track { position:relative; width:40px; height:22px; border-radius:999px; background:var(--disabled-text-color); transition:background .2s; flex:none; }
+      .knob { position:absolute; top:3px; left:3px; width:16px; height:16px; border-radius:50%; background:#fff; transition:left .2s; box-shadow:0 1px 2px rgba(0,0,0,.3); }
+      .toggle input:checked + .track { background:var(--primary-color); }
+      .toggle input:checked + .track .knob { left:21px; }
+      .toggle input:focus-visible + .track { outline:2px solid var(--primary-color); outline-offset:2px; }
+      .tlabel { display:inline-flex; align-items:center; gap:4px; font-size:.9em; }
+      .hero .toggle { flex-direction:column; gap:4px; }
+
+      .inforow { display:flex; flex-wrap:wrap; gap:6px; padding:0 16px 8px; }
+      .info { display:inline-flex; align-items:center; gap:4px; font-size:.82em; padding:4px 10px; border-radius:8px; background:var(--secondary-background-color); }
+      .info ha-icon { --mdc-icon-size:16px; color:var(--secondary-text-color); }
+      .info.off { color:var(--secondary-text-color); }
+      .info.warn { background:color-mix(in srgb, var(--warning-color,#ffa600) 20%, transparent); }
+      .info.warn ha-icon { color:var(--warning-color,#ffa600); }
+
+      .section { padding:8px 16px; }
+      .stitle { font-weight:500; margin-bottom:6px; font-size:.95em; }
+      .stitle .muted { font-weight:400; font-size:.9em; }
+      .week { display:flex; flex-direction:column; gap:4px; }
+      .day { display:flex; align-items:center; gap:10px; min-height:34px; padding:3px 6px; margin:0 -6px; border:none; border-radius:8px;
+             background:transparent; color:var(--primary-text-color); cursor:pointer; font:inherit; text-align:left; }
+      .day:hover { background:var(--secondary-background-color); }
+      .day.sel { background:color-mix(in srgb, var(--primary-color) 14%, transparent); }
+      .day.today .dl { color:var(--primary-color); font-weight:600; }
+      .dl { width:24px; font-size:.9em; color:var(--secondary-text-color); flex:none; }
+      .bar { position:relative; flex:1; height:24px; border-radius:6px; overflow:hidden; background:var(--divider-color); }
       .seg { position:absolute; top:0; bottom:0; }
-      .legend { display:flex; flex-wrap:wrap; gap:14px; padding:2px 16px 8px; font-size:.85em; align-items:center; }
-      .editor { margin:8px 16px; padding:10px; border:1px solid var(--divider-color); border-radius:10px; }
-      .etitle { font-weight:500; margin-bottom:6px; }
-      .brow { display:flex; gap:8px; align-items:center; margin:4px 0; }
-      .brow input, .brow select { font:inherit; background:var(--card-background-color); color:var(--primary-text-color);
-        border:1px solid var(--divider-color); border-radius:6px; padding:4px 6px; }
-      .brow select { flex:1; }
-      button { font:inherit; cursor:pointer; border-radius:8px; border:1px solid var(--divider-color);
-        background:var(--card-background-color); color:var(--primary-text-color); padding:5px 12px; }
-      button.primary { background:var(--primary-color); color:var(--text-primary-color,#fff); border-color:var(--primary-color); }
-      button.ic { padding:3px 8px; }
-      button[disabled] { opacity:.4; cursor:default; }
-      .cp { display:flex; align-items:center; gap:2px; font-size:.9em; }
-      .sw { display:flex; align-items:center; gap:6px; cursor:pointer; }
-      .err { color:var(--error-color,#db4437); padding:6px 16px 12px; }
-      .vac { border-top:1px solid var(--divider-color); margin-top:4px; }
+      .now { position:absolute; top:-2px; bottom:-2px; width:2px; background:var(--primary-text-color); box-shadow:0 0 0 1px var(--card-background-color); }
+      .note { font-size:.72em; color:var(--secondary-text-color); flex:none; }
+      .scale { display:flex; gap:10px; }
+      .ticks { position:relative; flex:1; height:14px; }
+      .ticks span { position:absolute; transform:translateX(-50%); font-size:.7em; color:var(--secondary-text-color); }
+      .ticks span:first-child { transform:none; } .ticks span:last-child { transform:translateX(-100%); }
+      .legend { display:flex; flex-wrap:wrap; gap:14px; margin-top:6px; font-size:.82em; color:var(--secondary-text-color); }
+      .legend span { display:inline-flex; align-items:center; gap:6px; }
+
+      .editor { margin:4px 16px 12px; padding:12px; border-radius:var(--hp-radius); background:var(--secondary-background-color); }
+      .etitle { display:flex; align-items:center; gap:6px; font-weight:500; margin-bottom:10px; }
+      .brow { display:flex; align-items:center; gap:8px; margin:6px 0; }
+      .brow input[type=time], .t0 { width:104px; flex:none; font:inherit; padding:8px; border-radius:8px; border:1px solid var(--divider-color);
+             background:var(--card-background-color); color:var(--primary-text-color); box-sizing:border-box; }
+      .t0 { display:inline-block; color:var(--secondary-text-color); text-align:center; }
+      .seggroup { display:flex; flex:1; gap:4px; min-width:0; }
+      .sbtn { flex:1; display:flex; align-items:center; justify-content:center; gap:4px; min-height:38px; padding:0 6px; border-radius:8px;
+              border:1px solid var(--divider-color); background:var(--card-background-color); color:var(--primary-text-color); cursor:pointer; font:inherit; font-size:.85em; min-width:0; }
+      .sbtn ha-icon { color:var(--c); --mdc-icon-size:16px; }
+      .sbtn.on { background:var(--c); border-color:var(--c); color:#fff; }
+      .sbtn.on ha-icon { color:#fff; }
+      .delph { width:38px; flex:none; }
+      .add { display:flex; align-items:center; gap:6px; margin:8px 0; padding:8px 12px; border-radius:8px; border:1px dashed var(--divider-color);
+             background:transparent; color:var(--primary-color); cursor:pointer; font:inherit; width:100%; justify-content:center; }
+      .copy { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:8px; }
+      .pill { min-height:32px; min-width:38px; padding:0 10px; border-radius:999px; border:1px solid var(--divider-color);
+              background:var(--card-background-color); color:var(--primary-text-color); cursor:pointer; font:inherit; font-size:.85em; }
+      .pill.on { background:var(--primary-color); color:var(--text-primary-color,#fff); border-color:var(--primary-color); }
+      .pill.ghost { border-style:dashed; color:var(--secondary-text-color); }
+      .actions { display:flex; justify-content:flex-end; gap:8px; margin-top:12px; }
+      .btn { min-height:38px; padding:0 18px; border-radius:8px; border:1px solid var(--divider-color); background:var(--card-background-color);
+             color:var(--primary-text-color); cursor:pointer; font:inherit; font-weight:500; }
+      .btn.primary { background:var(--primary-color); border-color:var(--primary-color); color:var(--text-primary-color,#fff); }
+      .btn.small { min-height:32px; padding:0 12px; }
+      .btn[disabled] { opacity:.45; cursor:default; }
+      .icon { display:inline-flex; align-items:center; justify-content:center; width:38px; height:38px; flex:none; border-radius:50%;
+              border:none; background:transparent; color:var(--primary-text-color); cursor:pointer; }
+      .icon:hover { background:var(--secondary-background-color); }
+
+      .expander { display:flex; align-items:center; gap:8px; width:100%; padding:12px 16px; border:none; border-top:1px solid var(--divider-color);
+                  background:transparent; color:var(--primary-text-color); cursor:pointer; font:inherit; text-align:left; }
+      .expander span { flex:1; font-weight:500; }
+      .settings { padding:0 16px 12px; }
+      .sub { font-size:.8em; text-transform:uppercase; letter-spacing:.04em; color:var(--secondary-text-color); margin:12px 0 4px; }
+      .setrow { display:flex; align-items:center; justify-content:space-between; min-height:44px; }
+      .slabel { display:inline-flex; align-items:center; gap:8px; }
+      .stepper { display:flex; align-items:center; gap:2px; }
+      .stepper .icon { background:var(--secondary-background-color); width:34px; height:34px; }
+      .sval { min-width:72px; text-align:center; font-weight:500; font-variant-numeric:tabular-nums; }
+      .sval small { font-weight:400; color:var(--secondary-text-color); }
+      .hint { font-size:.8em; color:var(--secondary-text-color); margin:-2px 0 6px; }
+      .hint.warn { color:var(--warning-color,#ffa600); }
+
+      .vac { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; padding:12px 16px; border-top:1px solid var(--divider-color); }
+      .until { display:inline-flex; align-items:center; gap:6px; font-size:.9em; color:var(--secondary-text-color); }
+      .until input { font:inherit; padding:6px 8px; border-radius:8px; border:1px solid var(--divider-color); background:var(--card-background-color); color:var(--primary-text-color); }
+      .err { display:flex; align-items:center; gap:6px; color:var(--error-color,#db4437); padding:0 16px 12px; font-size:.9em; }
+
+      @container (max-width: 440px) {
+        .hero { grid-template-columns:1fr auto; gap:10px; }
+        .ist { grid-column:1 / -1; text-align:left; display:flex; align-items:baseline; gap:8px; min-width:0; }
+        .sbtn ha-icon { display:none; }
+        .sbtn { font-size:.8em; padding:0 2px; }
+        .brow { gap:6px; }
+        .brow input[type=time], .t0 { width:92px; padding:8px 4px; }
+        .delph, .brow .icon { width:32px; }
+      }
     </style>`;
   }
 }
 
-customElements.define("heizplan-card", HeizplanCard);
+if (!customElements.get("heizplan-card")) customElements.define("heizplan-card", HeizplanCard);
 window.customCards = window.customCards || [];
-window.customCards.push({
-  type: "heizplan-card",
-  name: "Heizplan",
-  description: "Wochenplan mit Komfort-, Eco- und Nachtstufe pro Raum",
-});
-console.info(`%c HEIZPLAN-CARD %c ${HP_VERSION} `, "background:#ff9800;color:#000", "background:#333;color:#fff");
+if (!window.customCards.some((c) => c.type === "heizplan-card")) {
+  window.customCards.push({
+    type: "heizplan-card",
+    name: "Heizplan",
+    description: "Wochenplan mit Komfort-, Eco- und Nachtstufe pro Raum",
+    preview: true,
+  });
+}
+console.info(`%c HEIZPLAN-CARD %c ${HP_VERSION} `, "background:#f4a020;color:#000", "background:#333;color:#fff");

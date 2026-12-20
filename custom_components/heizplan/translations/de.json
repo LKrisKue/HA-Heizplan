@@ -6,6 +6,7 @@
         "description": "Feiertage und Anwesenheit sind optional. Räume fügst du danach über „Raum hinzufügen“ hinzu.",
         "data": {
           "holiday_entity": "Feiertage (Kalender oder Binärsensor)",
+          "school_holiday_entity": "Schulferien (Kalender)",
           "presence_entities": "Personen für „alle weg“",
           "away_delay": "Verzögerung „alle weg“ (Minuten)",
           "window_open_delay": "Fenster offen bis Pause (Sekunden)",
@@ -13,7 +14,8 @@
         },
         "data_description": {
           "holiday_entity": "Ein Kalender mit ganztägigen Feiertagen (z. B. calendar.feiertage). Feiertage gelten wie Sonntag.",
-          "presence_entities": "Sind alle diese Personen nicht zu Hause, wird auf höchstens Eco abgesenkt."
+          "presence_entities": "Sind alle diese Personen nicht zu Hause, wird auf höchstens Eco abgesenkt.",
+          "school_holiday_entity": "Optional, z. B. calendar.schulferien. Räume mit der Option „In den Schulferien Wochenendplan“ heizen an Ferientagen (Mo–Fr) nach dem Samstagsplan."
         }
       }
     },
@@ -38,13 +40,17 @@
             "climate_entity": "Thermostat",
             "window_entities": "Fensterkontakte",
             "temperature_entity": "Temperaturfühler (Anzeige)",
-            "humidity_entity": "Feuchtefühler (Anzeige)"
+            "humidity_entity": "Feuchtefühler (Anzeige)",
+            "school_holidays_weekend": "In den Schulferien Wochenendplan",
+            "offset_entity": "Temperatur-Offset (Zahl)"
           },
           "data_description": {
             "slug": "Englisch, ohne Leerzeichen, z. B. bedroom. Daraus entstehen Entity-IDs wie sensor.heizplan_bedroom_stage. Leer lassen = aus dem Namen.",
             "window_entities": "Optional. Offene Fenster pausieren die Heizung.",
             "temperature_entity": "Optional. Ist-Temperatur für Karte und Attribute, z. B. der Raumthermostat statt des Heizkörperthermostats. Die Regelung ändert sich dadurch nicht.",
-            "humidity_entity": "Optional. Luftfeuchte für Karte und Attribute."
+            "humidity_entity": "Optional. Luftfeuchte für Karte und Attribute.",
+            "school_holidays_weekend": "Mo–Fr in den Ferien gilt der Samstagsplan. Braucht einen Ferienkalender in den Heizplan-Optionen.",
+            "offset_entity": "Leer lassen = automatisch am Thermostat suchen. Nur zur Anzeige und zum Einstellen in der Karte."
           }
         },
         "reconfigure": {
@@ -54,11 +60,15 @@
             "climate_entity": "Thermostat",
             "window_entities": "Fensterkontakte",
             "temperature_entity": "Temperaturfühler (Anzeige)",
-            "humidity_entity": "Feuchtefühler (Anzeige)"
+            "humidity_entity": "Feuchtefühler (Anzeige)",
+            "school_holidays_weekend": "In den Schulferien Wochenendplan",
+            "offset_entity": "Temperatur-Offset (Zahl)"
           },
           "data_description": {
             "temperature_entity": "Optional. Ist-Temperatur für Karte und Attribute, z. B. der Raumthermostat statt des Heizkörperthermostats. Die Regelung ändert sich dadurch nicht.",
-            "humidity_entity": "Optional. Luftfeuchte für Karte und Attribute."
+            "humidity_entity": "Optional. Luftfeuchte für Karte und Attribute.",
+            "school_holidays_weekend": "Mo–Fr in den Ferien gilt der Samstagsplan. Braucht einen Ferienkalender in den Heizplan-Optionen.",
+            "offset_entity": "Leer lassen = automatisch am Thermostat suchen. Nur zur Anzeige und zum Einstellen in der Karte."
           }
         }
       },
@@ -77,10 +87,14 @@
         "title": "Heizplan-Optionen",
         "data": {
           "holiday_entity": "Feiertage (Kalender oder Binärsensor)",
+          "school_holiday_entity": "Schulferien (Kalender)",
           "presence_entities": "Personen für „alle weg“",
           "away_delay": "Verzögerung „alle weg“ (Minuten)",
           "window_open_delay": "Fenster offen bis Pause (Sekunden)",
           "window_close_delay": "Fenster zu bis Wiederaufnahme (Sekunden)"
+        },
+        "data_description": {
+          "school_holiday_entity": "Optional, z. B. calendar.schulferien. Räume mit der Option „In den Schulferien Wochenendplan“ heizen an Ferientagen (Mo–Fr) nach dem Samstagsplan."
         }
       }
     }
@@ -136,6 +150,9 @@
       },
       "away": {
         "name": "Alle weg"
+      },
+      "problem": {
+        "name": "Problem"
       }
     }
   },

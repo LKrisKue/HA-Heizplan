@@ -4,7 +4,7 @@ Wochenpläne mit drei Stufen (**Komfort**, **Eco**, **Nacht**) pro Raum für Hei
 Feiertage gelten wie Sonntag. Enthalten sind außerdem Absenkung bei Abwesenheit, ein Urlaubsmodus,
 die Fensterpause und eine Wochenkarte zum Bearbeiten direkt im Dashboard.
 
-> **Status: 0.1.1, bisher nur mit Unit-Tests geprüft, noch nicht gegen ein echtes Home Assistant
+> **Status: 0.2.0, bisher nur mit Unit-Tests geprüft, noch nicht gegen ein echtes Home Assistant
 > gelaufen.** Zuerst einen Raum anbinden, beobachten, dann die anderen.
 
 ## Funktionen
@@ -20,6 +20,14 @@ die Fensterpause und eine Wochenkarte zum Bearbeiten direkt im Dashboard.
 - **Fensterpause**: Ein Fenster ist nach 2 Minuten offen und der Raum steht auf „Heizen“ → Thermostat aus.
   Alle Fenster 30 Sekunden zu → wieder „Heizen“, danach gilt sofort wieder der Plan.
   Anders als der bisherige Blueprint **überlebt die Pause einen Neustart** von Home Assistant.
+- **Schulferien** (optional): Mit einem Ferienkalender (z. B. `calendar.schulferien`) gilt in Räumen mit der
+  Option „In den Schulferien Wochenendplan“ an Ferientagen Mo–Fr der Samstagsplan. Feiertage gehen vor.
+- **Raumfühler, Offset, Fernmessung**: Ist-Temperatur und Feuchte vom Raumfühler, der Temperatur-Offset des Thermostats
+  (in der Karte einstellbar) und ob die Fernmessung an ist, werden angezeigt. Offset und Fernmessung werden am Gerät
+  des Thermostats automatisch gefunden. Ist die Fernmessung an und der Offset nicht 0, warnt die Karte.
+- **Problem-Melder** pro Raum: `binary_sensor.heizplan_<kennung>_problem` geht an, wenn das Thermostat oder der
+  Raumfühler 10 Minuten keinen Wert liefert. Gut als Auslöser für eine Benachrichtigung.
+- **Nach Fensterpause und Geräteausfall** wird der Planwert einmal neu geschrieben.
 - **Respektiert Handeingriffe**: Die Solltemperatur wird nur geschrieben, wenn sich der Planwert ändert.
   Wer am Thermostat dreht, behält die Einstellung bis zum nächsten Planwechsel.
   Steht ein Thermostat auf „Aus“, wird nichts darauf geschrieben.
@@ -68,6 +76,7 @@ Pro Raum (Entity-ID-Muster `<domain>.heizplan_<kennung>_<schlüssel>`):
 | `stage` | sensor | aktuelle Stufe (Attribute: Grund, Fensterpause, nächste Stufe, Raumtemperatur und -feuchte) |
 | `target` | sensor | Solltemperatur laut Plan |
 | `next_change` | sensor | Zeitpunkt des nächsten Wechsels |
+| `problem` | binary_sensor | Thermostat oder Raumfühler seit 10 min ohne Wert |
 | `plan_active` | switch | Plan für diesen Raum an/aus (aus = es wird nichts geschrieben) |
 | `temp_comfort`, `temp_eco`, `temp_night` | number | Temperaturen der Stufen |
 | `lead` | number | Vorheizen in Minuten |
@@ -75,6 +84,11 @@ Pro Raum (Entity-ID-Muster `<domain>.heizplan_<kennung>_<schlüssel>`):
 Übergreifend (`heizplan_global_…`): `vacation` (switch), `vacation_until` (date), `holiday_today` und `away` (binary_sensor).
 
 Die Pläne selbst (Zeitblöcke) werden in der Karte bearbeitet und liegen im Home-Assistant-Speicher, sind also Teil von Backups.
+
+## Diagnose
+
+Unter Geräte & Dienste → Heizplan → ⋮ → **Diagnosedaten herunterladen**: Pläne, Kalendertage, letzte
+Schreibvorgänge, Fensterpausen und Problemzustand aller Räume.
 
 ## Dienste
 
@@ -86,7 +100,9 @@ Die Pläne selbst (Zeitblöcke) werden in der Karte bearbeitet und liegen im Hom
 - Nur Thermostate mit **einer** Solltemperatur (kein Bereich Min/Max).
 - Bei einem Binärsensor als Feiertagsquelle ist nur „heute“ bekannt; Vorheizen über Mitternacht
   in einen Feiertag hinein funktioniert nur mit einem Kalender.
-- Die Karte bearbeitet immer einen Tag; Blöcke mit gleicher Stufe hintereinander werden zusammengefasst.
+- Die Karte bearbeitet immer einen Tag (mit „Auch für“ auf weitere Tage kopierbar); Blöcke mit gleicher Stufe hintereinander werden zusammengefasst.
+- Der Wochenplan lässt sich in den Karten-Einstellungen auf andere Räume übernehmen.
+- Kalender (Feiertage, Ferien) werden 9 Tage im Voraus gelesen.
 - Bearbeiten ist nur Administratoren erlaubt.
 
 ## Entwicklung

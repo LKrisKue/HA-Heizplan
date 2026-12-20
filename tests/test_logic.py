@@ -229,3 +229,15 @@ def test_window_reopen_during_close_delay_resets():
     assert _step(ws, False, t0, 150) is None
     assert _step(ws, False, t0, 170) is None
     assert _step(ws, False, t0, 180) == "resume"
+
+
+
+def test_school_holiday_weekday_uses_saturday(program):
+    school = frozenset({date(2026, 6, 15)})  # Montag
+    assert logic.day_key(date(2026, 6, 15), frozenset(), school) == "sat"
+    # Feiertag geht vor
+    assert logic.day_key(date(2026, 6, 15), frozenset({date(2026, 6, 15)}), school) == "sun"
+    # Wochenende bleibt wie es ist
+    assert logic.day_key(date(2026, 6, 21), frozenset(), frozenset({date(2026, 6, 21)})) == "sun"
+    d = logic.decide(program, TEMPS, at(2026, 6, 15, 6), frozenset(), school=school)
+    assert d.stage == "night"

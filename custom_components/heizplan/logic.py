@@ -101,13 +101,21 @@ def program_to_raw(program: Program) -> dict[str, list[dict[str, str]]]:
     }
 
 
-def day_key(d: date, holidays: set[date] | frozenset[date]) -> str:
-    """Feiertage werden wie Sonntag behandelt."""
-    return "sun" if d in holidays else DAYS[d.weekday()]
+Days = set[date] | frozenset[date]
+NO_DAYS: frozenset[date] = frozenset()
 
 
-def stage_at(program: Program, dt: datetime, holidays: set[date] | frozenset[date]) -> str:
-    blocks = program[day_key(dt.date(), holidays)]
+def day_key(d: date, holidays: Days, school: Days = NO_DAYS) -> str:
+    """Feiertage wie Sonntag; Ferientage (Mo–Fr) wie Samstag."""
+    if d in holidays:
+        return "sun"
+    if d in school and d.weekday() < 5:
+        return "sat"
+    return DAYS[d.weekday()]
+
+
+def stage_at(program: Program, dt: datetime, holidays: Days, school: Days = NO_DAYS) -> str:
+    blocks = program[day_key(dt.date(), holidays, school)]
     minute = dt.hour * 60 + dt.minute
     stage = blocks[0][1]
     for start, st in blocks:
@@ -119,14 +127,14 @@ def stage_at(program: Program, dt: datetime, holidays: set[date] | frozenset[dat
 
 
 def next_change(
-    program: Program, dt: datetime, holidays: set[date] | frozenset[date]
+    program: Program, dt: datetime, holidays: Days, school: Days = NO_DAYS
 ) -> tuple[datetime, str] | None:
     """Nächster Zeitpunkt, an dem sich die Stufe ändert (bis 8 Tage voraus)."""
-    current = stage_at(program, dt, holidays)
+    current = stage_at(program, dt, holidays, school)
     last_stage = current
     for offset in range(0, 9):
         d = dt.date() + timedelta(days=offset)
-        for start, st in program[day_key(d, holidays)]:
+        for start, st in program[day_key(d, holidays, school)]:
             when = datetime.combine(d, time(start // 60, start % 60), tzinfo=dt.tzinfo)
             if when <= dt:
                 continue
@@ -157,21 +165,22 @@ def decide(
     program: Program,
     temps: dict[str, float],
     now: datetime,
-    holidays: set[date] | frozenset[date],
+    holidays: Days,
     *,
     lead_minutes: int = 0,
     vacation: bool = False,
     away: bool = False,
+    school: Days = NO_DAYS,
 ) -> Decision:
     """Bestimmt Stufe und Solltemperatur.
 
     Vorheizen: Beginnt in `lead_minutes` Minuten eine wärmere Stufe, gilt sie schon jetzt.
     Urlaub und Abwesenheit begrenzen auf höchstens Eco.
     """
-    now_stage = stage_at(program, now, holidays)
+    now_stage = stage_at(program, now, holidays, school)
     planned = now_stage
     if lead_minutes > 0:
-        ahead = stage_at(program, now + timedelta(minutes=lead_minutes), holidays)
+        ahead = stage_at(program, now + timedelta(minutes=lead_minutes), holidays, school)
         planned = _hotter(now_stage, ahead, temps)
     if vacation:
         stage, reason = cap_to_eco(planned, temps), "vacation"

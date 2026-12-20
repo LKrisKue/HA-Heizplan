@@ -24,8 +24,11 @@ from .const import (
     CONF_CLOSE_DELAY,
     CONF_HOLIDAY_ENTITY,
     CONF_NAME,
+    CONF_OFFSET_ENTITY,
     CONF_OPEN_DELAY,
     CONF_PRESENCE,
+    CONF_SCHOOL_ENTITY,
+    CONF_SCHOOL_WEEKEND,
     CONF_HUMIDITY_SENSOR,
     CONF_SLUG,
     CONF_TEMP_SENSOR,
@@ -43,6 +46,9 @@ def _main_schema() -> vol.Schema:
         {
             vol.Optional(CONF_HOLIDAY_ENTITY): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain=["calendar", "binary_sensor"])
+            ),
+            vol.Optional(CONF_SCHOOL_ENTITY): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain="calendar")
             ),
             vol.Optional(CONF_PRESENCE): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="person", multiple=True)
@@ -118,6 +124,10 @@ def _room_schema() -> vol.Schema:
             ),
             vol.Optional(CONF_HUMIDITY_SENSOR): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="sensor", device_class="humidity")
+            ),
+            vol.Optional(CONF_SCHOOL_WEEKEND, default=False): selector.BooleanSelector(),
+            vol.Optional(CONF_OFFSET_ENTITY): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain="number")
             ),
         }
     )

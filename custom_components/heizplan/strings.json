@@ -6,6 +6,7 @@
         "description": "Holidays and presence are optional. Add rooms afterwards with \"Add room\".",
         "data": {
           "holiday_entity": "Holidays (calendar or binary sensor)",
+          "school_holiday_entity": "School holidays (calendar)",
           "presence_entities": "People for \"everyone away\"",
           "away_delay": "Delay for \"everyone away\" (minutes)",
           "window_open_delay": "Window open until pause (seconds)",
@@ -34,7 +35,9 @@
             "climate_entity": "Thermostat",
             "window_entities": "Window sensors",
             "temperature_entity": "Temperature sensor (display)",
-            "humidity_entity": "Humidity sensor (display)"
+            "humidity_entity": "Humidity sensor (display)",
+            "school_holidays_weekend": "School holidays: use weekend plan",
+            "offset_entity": "Temperature offset (number)"
           }
         },
         "reconfigure": {
@@ -44,7 +47,9 @@
             "climate_entity": "Thermostat",
             "window_entities": "Window sensors",
             "temperature_entity": "Temperature sensor (display)",
-            "humidity_entity": "Humidity sensor (display)"
+            "humidity_entity": "Humidity sensor (display)",
+            "school_holidays_weekend": "School holidays: use weekend plan",
+            "offset_entity": "Temperature offset (number)"
           }
         }
       },
@@ -63,6 +68,7 @@
         "title": "Heizplan options",
         "data": {
           "holiday_entity": "Holidays (calendar or binary sensor)",
+          "school_holiday_entity": "School holidays (calendar)",
           "presence_entities": "People for \"everyone away\"",
           "away_delay": "Delay for \"everyone away\" (minutes)",
           "window_open_delay": "Window open until pause (seconds)",
@@ -121,6 +127,9 @@
       },
       "away": {
         "name": "Everyone away"
+      },
+      "problem": {
+        "name": "Problem"
       }
     }
   },
