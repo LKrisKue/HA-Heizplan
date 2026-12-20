@@ -4,9 +4,6 @@ Wochenpläne mit drei Stufen (**Komfort**, **Eco**, **Nacht**) pro Raum für Hei
 Menüpunkt **„Heizung“** in der Seitenleiste: Übersicht aller Räume, Wochenplan-Editor und alle Einstellungen.
 Räume, Empfänger und Optionen werden dort eingerichtet, nicht mehr unter Geräte & Dienste.
 
-> **Status 1.0.0.** Bis 0.3.x hieß die Integration „Heizplan“ (Kennung `heizplan`). Beim Hinzufügen von
-> „Heizung“ wird eine bestehende Heizplan-Einrichtung erkannt und komplett übernommen (siehe unten).
-
 ## Funktionen
 
 - **Wochenplan pro Raum** aus Zeitblöcken (Beginn + Stufe), eigene Temperaturen je Stufe, **Vorheizen**
@@ -35,17 +32,6 @@ Räume, Empfänger und Optionen werden dort eingerichtet, nicht mehr unter Gerä
 3. **Einstellungen → Geräte & Dienste → Integration hinzufügen → Heizung**.
 4. In der Seitenleiste **Heizung** öffnen → **Einstellungen** → „+ Raum“. Wählt man das Thermostat, werden
    Fensterkontakte und Raumfühler aus demselben Bereich vorgeschlagen.
-
-### Umstieg von Heizplan (bis 0.3.x)
-
-Der Marketplace lässt wegen der neuen Kennung kein Update zu, sondern nur Deinstallieren und neu
-Installieren – und **Deinstallieren löscht auch den Heizplan-Eintrag**. Damit ist eine automatische Übernahme
-über den Marketplace nicht möglich. Vorher die Einrichtung notieren (oder Diagnosedaten herunterladen) und sie
-danach im Menüpunkt „Heizung“ neu anlegen.
-
-Wer den Ordner `custom_components/heizplan` stattdessen von Hand entfernt und den Heizplan-Eintrag stehen lässt,
-bekommt beim Hinzufügen von „Heizung“ die Übernahme angeboten (Räume, Pläne, Temperaturen, Empfänger,
-Einstellungen; Entitäten werden zu `heating_manager_*` umbenannt, der Verlauf bleibt).
 
 ## Entitäten
 
