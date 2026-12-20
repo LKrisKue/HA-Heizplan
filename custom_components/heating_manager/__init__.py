@@ -18,7 +18,6 @@ from homeassistant.helpers.typing import ConfigType
 
 from .const import DOMAIN, FRONTEND_URL, PANEL_PATH, PANEL_URL, STATIC_URL, VERSION
 from .coordinator import HeatingCoordinator
-from .migrate import async_migrate_from_heizplan, migrate_entity_ids
 from .websocket import async_register_websocket
 
 _LOGGER = logging.getLogger(__name__)
@@ -82,13 +81,6 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: HeatingConfigEntry) -> bool:
-    old_id = entry.data.get("migrate_from")
-    if old_id:
-        await async_migrate_from_heizplan(hass, entry, old_id)
-        data = {k: v for k, v in entry.data.items() if k != "migrate_from"}
-        hass.config_entries.async_update_entry(entry, data=data)
-    migrate_entity_ids(hass, entry.entry_id)
-
     coordinator = HeatingCoordinator(hass, entry)
     await coordinator.async_start()
     entry.runtime_data = coordinator

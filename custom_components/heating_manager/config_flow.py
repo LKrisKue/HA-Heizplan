@@ -53,7 +53,6 @@ from .const import (
     DEFAULT_WINDOW_ALERT_BELOW,
     DEFAULT_WINDOW_ALERT_MINUTES,
     DOMAIN,
-    OLD_DOMAIN,
     SUBENTRY_RECIPIENT,
     SUBENTRY_ROOM,
     ALERT_TYPES,
@@ -129,45 +128,12 @@ class HeatingConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Einrichtung. Gibt es noch eine Heizplan-Einrichtung, wird die Übernahme angeboten.
-
-        Alles Weitere (Räume, Empfänger, Einstellungen) passiert im Menüpunkt „Heizung“.
-        """
+        """Einrichtung. Räume, Empfänger und Einstellungen folgen im Menüpunkt „Heizung“."""
         await self.async_set_unique_id(DOMAIN)
         self._abort_if_unique_id_configured()
-        if self.hass.config_entries.async_entries(OLD_DOMAIN):
-            return await self.async_step_migrate()
         if user_input is not None:
             return self.async_create_entry(title="Heizung", data={})
         return self.async_show_form(step_id="user", data_schema=vol.Schema({}))
-
-    async def async_step_migrate(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        old = self.hass.config_entries.async_entries(OLD_DOMAIN)[0]
-        if user_input is not None:
-            if not user_input.get("take_over", True):
-                return self.async_create_entry(title="Heizung", data={})
-            conf = dict(old.options or old.data)
-            conf["migrate_from"] = old.entry_id
-            subentries = [
-                {
-                    "data": dict(sub.data),
-                    "subentry_type": sub.subentry_type,
-                    "title": sub.title,
-                    "unique_id": sub_id,  # Zuordnung beim Übernehmen des Speichers
-                }
-                for sub_id, sub in old.subentries.items()
-            ]
-            return self.async_create_entry(title="Heizung", data=conf, subentries=subentries)
-        rooms = [s.title for s in old.subentries.values() if s.subentry_type == SUBENTRY_ROOM]
-        recipients = [s.title for s in old.subentries.values() if s.subentry_type == SUBENTRY_RECIPIENT]
-        return self.async_show_form(
-            step_id="migrate",
-            data_schema=vol.Schema({vol.Required("take_over", default=True): selector.BooleanSelector()}),
-            description_placeholders={
-                "rooms": ", ".join(rooms) or "–",
-                "recipients": ", ".join(recipients) or "–",
-            },
-        )
 
     @staticmethod
     @callback

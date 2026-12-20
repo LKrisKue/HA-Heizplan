@@ -4,13 +4,6 @@
       "user": {
         "title": "Heizung hinzufügen",
         "description": "Räume, Empfänger und Einstellungen richtest du danach in der Seitenleiste unter „Heizung“ ein."
-      },
-      "migrate": {
-        "title": "Heizplan übernehmen",
-        "description": "Es gibt noch eine Einrichtung von Heizplan.\n\nRäume: {rooms}\nEmpfänger: {recipients}\n\nBeim Übernehmen bleiben Wochenpläne, Temperaturen und Einstellungen erhalten. Die Entitäten heißen danach heating_manager_* (Verlauf bleibt), der alte Heizplan-Eintrag wird entfernt.",
-        "data": {
-          "take_over": "Einrichtung von Heizplan übernehmen"
-        }
       }
     },
     "abort": {

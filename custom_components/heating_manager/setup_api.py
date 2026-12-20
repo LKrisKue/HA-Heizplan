@@ -123,7 +123,7 @@ def current_options(entry: ConfigEntry) -> dict[str, Any]:
 def config_snapshot(entry: ConfigEntry) -> dict[str, Any]:
     subs = sorted(entry.subentries.items(), key=lambda kv: kv[1].title.lower())
     return {
-        "options": {k: v for k, v in current_options(entry).items() if k != "migrate_from"},
+        "options": current_options(entry),
         "rooms": [
             {"id": sid, "title": sub.title, "data": dict(sub.data)}
             for sid, sub in subs
@@ -145,7 +145,6 @@ def set_options(hass: HomeAssistant, entry: ConfigEntry, patch: dict[str, Any]) 
             new.pop(key, None)
         else:
             new[key] = value
-    new.pop("migrate_from", None)
     hass.config_entries.async_update_entry(entry, options=new)
 
 

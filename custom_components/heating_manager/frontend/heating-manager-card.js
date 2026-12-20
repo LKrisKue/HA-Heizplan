@@ -1,10 +1,10 @@
-/* Heizplan-Karte – Wochenplan mit Stufen (Komfort / Eco / Nacht).
+/* Heizung-Karte – Wochenplan mit Stufen (Komfort / Eco / Nacht).
  * Läuft ohne Build-Schritt. Daten kommen über die WebSocket-Schnittstelle der Integration
  * (Abo: heating_manager/subscribe, Änderungen erscheinen sofort).
  *
  * Konfiguration (alles optional, auch über den visuellen Editor):
  *   type: custom:heating-manager-card
- *   title: Heizplan
+ *   title: Heizung
  *   room: Wohnzimmer        # Name oder ID; ohne Angabe: alle Räume mit Auswahl
  *   show_settings: true     # Bereich „Einstellungen“ anzeigen
  *   show_vacation: true     # Schalter „Urlaubsmodus“ anzeigen
@@ -17,9 +17,9 @@ const STAGES = ["comfort", "eco", "night"];
 const STAGE_LABEL = { comfort: "Komfort", eco: "Eco", night: "Nacht" };
 const STAGE_ICON = { comfort: "mdi:sofa", eco: "mdi:leaf", night: "mdi:weather-night" };
 const STAGE_COLOR = {
-  comfort: "var(--heizplan-comfort, #f4a020)",
-  eco: "var(--heizplan-eco, #43a047)",
-  night: "var(--heizplan-night, #5c6bc0)",
+  comfort: "var(--heating-manager-comfort, #f4a020)",
+  eco: "var(--heating-manager-eco, #43a047)",
+  night: "var(--heating-manager-night, #5c6bc0)",
 };
 const REASON_LABEL = { plan: "nach Plan", vacation: "Urlaubsmodus", away: "alle weg" };
 const PROBLEM_LABEL = { thermostat: "Thermostat nicht erreichbar", temperature_sensor: "Raumfühler liefert keinen Wert" };
@@ -86,7 +86,7 @@ class HeatingCard extends HTMLElement {
   }
 
   static getStubConfig() {
-    return { title: "Heizplan" };
+    return { title: "Heizung" };
   }
 
   static getConfigElement() {
@@ -123,7 +123,7 @@ class HeatingCard extends HTMLElement {
     try {
       this._receive(await this._hass.callWS({ type: "heating_manager/get" }));
     } catch (e) {
-      this._error = (e && e.message) || "Heizplan nicht erreichbar";
+      this._error = (e && e.message) || "Heizung nicht erreichbar";
       this._render();
     }
   }
@@ -170,7 +170,7 @@ class HeatingCard extends HTMLElement {
   _render() {
     this._pendingRender = false;
     const root = this.shadowRoot;
-    const title = (this._config && this._config.title) || "Heizplan";
+    const title = (this._config && this._config.title) || "Heizung";
     if (!this._data) {
       root.innerHTML = `${this._style()}<ha-card><div class="head"><div class="title">${esc(title)}</div></div>
         <div class="empty">${esc(this._error || "Lade …")}</div></ha-card>`;
@@ -189,7 +189,7 @@ class HeatingCard extends HTMLElement {
 
     let body;
     if (!room) {
-      body = `<div class="empty">Noch kein Raum angelegt.<br><span class="muted">Einstellungen → Geräte & Dienste → Heizplan → „Raum hinzufügen“</span></div>`;
+      body = `<div class="empty">Noch kein Raum angelegt.<br><span class="muted">Seitenleiste → Heizung → Einstellungen → „+ Raum“</span></div>`;
     } else {
       body = [
         rooms.length > 1 ? this._tabs(rooms, room) : "",
@@ -400,7 +400,7 @@ class HeatingCard extends HTMLElement {
           ${this._stepper("wclose", c.v, c.u, "Zu bis Weiterheizen", "mdi:window-closed-variant")}
           <div class="hint">Ein Fenster muss so lange offen sein, bevor das Thermostat ausgeht. Danach müssen alle Fenster so lange zu sein, bis wieder geheizt wird.</div>`;
       } else {
-        windowPause = `<div class="hint">Keine Fensterkontakte zugeordnet. Unter Heizplan → „Raum ändern“ hinzufügen.</div>`;
+        windowPause = `<div class="hint">Keine Fensterkontakte zugeordnet. Unter Heizung → Einstellungen beim Raum hinzufügen.</div>`;
       }
       const otherRooms = rooms.filter((r) => r.id !== room.id);
       const copy = otherRooms.length
@@ -832,7 +832,6 @@ class HeatingCardEditor extends HTMLElement {
 }
 
 if (!customElements.get("heating-manager-card")) customElements.define("heating-manager-card", HeatingCard);
-// Alter Kartenname aus Heizplan (bis 0.3.x), damit bestehende Dashboards weiter laufen
 if (!customElements.get("heating-manager-card-editor")) customElements.define("heating-manager-card-editor", HeatingCardEditor);
 window.customCards = window.customCards || [];
 if (!window.customCards.some((c) => c.type === "heating-manager-card")) {
@@ -843,4 +842,4 @@ if (!window.customCards.some((c) => c.type === "heating-manager-card")) {
     preview: true,
   });
 }
-console.info(`%c HEIZPLAN-CARD %c ${HP_VERSION} `, "background:#f4a020;color:#000", "background:#333;color:#fff");
+console.info(`%c HEATING-MANAGER-CARD %c ${HP_VERSION} `, "background:#f4a020;color:#000", "background:#333;color:#fff");

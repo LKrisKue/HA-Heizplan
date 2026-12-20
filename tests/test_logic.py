@@ -9,11 +9,11 @@ from datetime import date, datetime, timedelta, timezone
 import pytest
 
 _path = pathlib.Path(__file__).parent.parent / "custom_components" / "heating_manager" / "logic.py"
-_spec = importlib.util.spec_from_file_location("heizplan_logic", _path)
+_spec = importlib.util.spec_from_file_location("heating_manager_logic", _path)
 logic = importlib.util.module_from_spec(_spec)
 import sys
 
-sys.modules["heizplan_logic"] = logic  # dataclasses braucht den Modulnamen
+sys.modules["heating_manager_logic"] = logic  # dataclasses braucht den Modulnamen
 _spec.loader.exec_module(logic)
 
 TZ = timezone(timedelta(hours=1))

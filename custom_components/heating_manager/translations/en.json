@@ -4,13 +4,6 @@
       "user": {
         "title": "Add heating",
         "description": "Rooms, recipients and settings are set up in the sidebar under „Heating“ afterwards."
-      },
-      "migrate": {
-        "title": "Take over Heizplan",
-        "description": "An existing Heizplan setup was found.\n\nRooms: {rooms}\nRecipients: {recipients}\n\nTaking it over keeps weekly plans, temperatures and settings. Entities are renamed to heating_manager_* (history is kept) and the old Heizplan entry is removed afterwards.",
-        "data": {
-          "take_over": "Take over Heizplan setup"
-        }
       }
     },
     "abort": {
