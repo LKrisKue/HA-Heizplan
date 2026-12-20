@@ -7,14 +7,14 @@ from homeassistant.const import UnitOfTemperature, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from . import HeizplanConfigEntry
-from .entity import HeizplanEntity
+from . import HeatingConfigEntry
+from .entity import HeatingEntity
 from .logic import STAGES
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: HeizplanConfigEntry,
+    entry: HeatingConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     coordinator = entry.runtime_data
@@ -22,14 +22,14 @@ async def async_setup_entry(
         room = coordinator.rooms.get(subentry_id)
         if room is None:
             continue
-        entities: list[HeizplanEntity] = [StageTemperature(coordinator, room, s) for s in STAGES]
+        entities: list[HeatingEntity] = [StageTemperature(coordinator, room, s) for s in STAGES]
         entities.append(LeadTime(coordinator, room))
         entities.append(WindowDelay(coordinator, room, "window_open_delay", 0, 900, 5))
         entities.append(WindowDelay(coordinator, room, "window_close_delay", 0, 600, 5))
         async_add_entities(entities, config_subentry_id=subentry_id)
 
 
-class StageTemperature(HeizplanEntity, NumberEntity):
+class StageTemperature(HeatingEntity, NumberEntity):
     _attr_device_class = NumberDeviceClass.TEMPERATURE
     _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
     _attr_native_min_value = 5.0
@@ -49,7 +49,7 @@ class StageTemperature(HeizplanEntity, NumberEntity):
         await self.coordinator.async_set_temp(self._room_id, self._stage, value)
 
 
-class LeadTime(HeizplanEntity, NumberEntity):
+class LeadTime(HeatingEntity, NumberEntity):
     _attr_native_unit_of_measurement = UnitOfTime.MINUTES
     _attr_native_min_value = 0
     _attr_native_max_value = 180
@@ -67,7 +67,7 @@ class LeadTime(HeizplanEntity, NumberEntity):
         await self.coordinator.async_set_lead(self._room_id, int(value))
 
 
-class WindowDelay(HeizplanEntity, NumberEntity):
+class WindowDelay(HeatingEntity, NumberEntity):
     """Fensterpause: Sekunden offen bis Pause bzw. zu bis Weiterheizen."""
 
     _attr_native_unit_of_measurement = UnitOfTime.SECONDS

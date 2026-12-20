@@ -10,4 +10,5 @@ jobs:
           python-version: "3.13"
       - run: pip install pytest
       - run: python -m pytest -q tests
-      - run: node --check custom_components/heizplan/frontend/heizplan-card.js
+      - run: node --check custom_components/heating_manager/frontend/heating-manager-card.js
+      - run: node --check custom_components/heating_manager/frontend/heating-manager-panel.js

@@ -2,29 +2,19 @@
   "config": {
     "step": {
       "user": {
-        "title": "Set up Heizplan",
-        "description": "Holidays and presence are optional. Add rooms afterwards with \"Add room\".",
+        "title": "Add heating",
+        "description": "Rooms, recipients and settings are set up in the sidebar under „Heating“ afterwards."
+      },
+      "migrate": {
+        "title": "Take over Heizplan",
+        "description": "An existing Heizplan setup was found.\n\nRooms: {rooms}\nRecipients: {recipients}\n\nTaking it over keeps weekly plans, temperatures and settings. Entities are renamed to heating_manager_* (history is kept) and the old Heizplan entry is removed afterwards.",
         "data": {
-          "holiday_entity": "Holidays (calendar or binary sensor)",
-          "school_holiday_entity": "School holidays (calendar)",
-          "presence_entities": "People for \"everyone away\"",
-          "away_delay": "Delay for \"everyone away\" (minutes)",
-          "window_open_delay": "Window open until pause (seconds, default for new rooms)",
-          "window_close_delay": "Window closed until resume (seconds, default for new rooms)",
-          "notify_script": "Notification script (optional, additionally)",
-          "outdoor_temperature_entity": "Outdoor temperature sensor",
-          "window_alert_minutes": "Window open: remind after (minutes)",
-          "window_alert_below": "…only when outside below (°C)",
-          "humidity_threshold": "Humidity: remind above (%)",
-          "humidity_minutes": "…for at least (minutes)",
-          "quiet_start": "No notifications from",
-          "quiet_end": "No notifications until",
-          "notify_url": "Notification link"
+          "take_over": "Take over Heizplan setup"
         }
       }
     },
     "abort": {
-      "already_configured": "Heizplan is already set up."
+      "already_configured": "Heating is already set up."
     }
   },
   "config_subentries": {
@@ -109,7 +99,7 @@
   "options": {
     "step": {
       "init": {
-        "title": "Heizplan options",
+        "title": "Heating options",
         "data": {
           "holiday_entity": "Holidays (calendar or binary sensor)",
           "school_holiday_entity": "School holidays (calendar)",

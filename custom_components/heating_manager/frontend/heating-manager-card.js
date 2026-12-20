@@ -1,15 +1,15 @@
 /* Heizplan-Karte – Wochenplan mit Stufen (Komfort / Eco / Nacht).
  * Läuft ohne Build-Schritt. Daten kommen über die WebSocket-Schnittstelle der Integration
- * (Abo: heizplan/subscribe, Änderungen erscheinen sofort).
+ * (Abo: heating_manager/subscribe, Änderungen erscheinen sofort).
  *
  * Konfiguration (alles optional, auch über den visuellen Editor):
- *   type: custom:heizplan-card
+ *   type: custom:heating-manager-card
  *   title: Heizplan
  *   room: Wohnzimmer        # Name oder ID; ohne Angabe: alle Räume mit Auswahl
  *   show_settings: true     # Bereich „Einstellungen“ anzeigen
  *   show_vacation: true     # Schalter „Urlaubsmodus“ anzeigen
  */
-const HP_VERSION = "0.3.1";
+const HP_VERSION = "1.0.0";
 const DAYS_ORDER = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 const DAY_LABEL = { mon: "Mo", tue: "Di", wed: "Mi", thu: "Do", fri: "Fr", sat: "Sa", sun: "So" };
 const DAY_LONG = { mon: "Montag", tue: "Dienstag", wed: "Mittwoch", thu: "Donnerstag", fri: "Freitag", sat: "Samstag", sun: "Sonntag" };
@@ -41,7 +41,7 @@ const fmtDur = (sec) => {
   return { v: r ? `${m}:${String(r).padStart(2, "0")}` : String(m), u: "min" };
 };
 
-class HeizplanCard extends HTMLElement {
+class HeatingCard extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
@@ -90,7 +90,7 @@ class HeizplanCard extends HTMLElement {
   }
 
   static getConfigElement() {
-    return document.createElement("heizplan-card-editor");
+    return document.createElement("heating-manager-card-editor");
   }
 
   // ------------------------------------------------------------ Daten
@@ -99,7 +99,7 @@ class HeizplanCard extends HTMLElement {
     if (!this._hass) return;
     try {
       this._unsub = await this._hass.connection.subscribeMessage((data) => this._receive(data), {
-        type: "heizplan/subscribe",
+        type: "heating_manager/subscribe",
       });
     } catch (e) {
       // Ältere Integration ohne Abo: alle 20 s abfragen
@@ -121,7 +121,7 @@ class HeizplanCard extends HTMLElement {
 
   async _load() {
     try {
-      this._receive(await this._hass.callWS({ type: "heizplan/get" }));
+      this._receive(await this._hass.callWS({ type: "heating_manager/get" }));
     } catch (e) {
       this._error = (e && e.message) || "Heizplan nicht erreichbar";
       this._render();
@@ -483,8 +483,8 @@ class HeizplanCard extends HTMLElement {
         this._render();
       })
     );
-    on($("#active"), "change", (e) => this._call({ type: "heizplan/set_room", room_id: room.id, active: e.target.checked }));
-    on($("#vac"), "change", (e) => this._call({ type: "heizplan/set_vacation", active: e.target.checked }));
+    on($("#active"), "change", (e) => this._call({ type: "heating_manager/set_room", room_id: room.id, active: e.target.checked }));
+    on($("#vac"), "change", (e) => this._call({ type: "heating_manager/set_vacation", active: e.target.checked }));
     on($('[data-act="settings"]'), "click", () => {
       this._settingsOpen = !this._settingsOpen;
       this._render();
@@ -497,23 +497,23 @@ class HeizplanCard extends HTMLElement {
         const [kind, stage] = b.dataset.step.split(":");
         if (kind === "temp") {
           const v = Math.min(30, Math.max(5, room.temps[stage] + 0.5 * dir));
-          this._call({ type: "heizplan/set_room", room_id: room.id, temps: { [stage]: v } });
+          this._call({ type: "heating_manager/set_room", room_id: room.id, temps: { [stage]: v } });
         } else if (kind === "lead") {
           const v = Math.min(180, Math.max(0, room.lead + 5 * dir));
-          this._call({ type: "heizplan/set_room", room_id: room.id, lead: v });
+          this._call({ type: "heating_manager/set_room", room_id: room.id, lead: v });
         } else if (kind === "wopen") {
           const cur = room.window_open_delay;
           const st = cur + dir <= 60 ? 15 : 30; // bis 1 min in 15-s-Schritten, darüber 30 s
           const v = Math.min(900, Math.max(0, cur + st * dir));
-          this._call({ type: "heizplan/set_room", room_id: room.id, window_open_delay: v });
+          this._call({ type: "heating_manager/set_room", room_id: room.id, window_open_delay: v });
         } else if (kind === "wclose") {
           const v = Math.min(600, Math.max(0, room.window_close_delay + 5 * dir));
-          this._call({ type: "heizplan/set_room", room_id: room.id, window_close_delay: v });
+          this._call({ type: "heating_manager/set_room", room_id: room.id, window_close_delay: v });
         } else if (kind === "offset") {
           const [mn, mx, st] = room.offset_limits || [-5, 5, 0.5];
           const cur = has(room.offset) ? Number(room.offset) : 0;
           const v = Math.round(Math.min(mx, Math.max(mn, cur + st * dir)) * 100) / 100;
-          this._call({ type: "heizplan/set_offset", room_id: room.id, value: v });
+          this._call({ type: "heating_manager/set_offset", room_id: room.id, value: v });
         }
       })
     );
@@ -524,7 +524,7 @@ class HeizplanCard extends HTMLElement {
         const j = i + Number(b.dataset.dir);
         if (i < 0 || j < 0 || j >= ids.length) return;
         [ids[i], ids[j]] = [ids[j], ids[i]];
-        this._call({ type: "heizplan/set_order", order: ids });
+        this._call({ type: "heating_manager/set_order", order: ids });
       })
     );
     $$("[data-copyroom]").forEach((b) =>
@@ -537,7 +537,7 @@ class HeizplanCard extends HTMLElement {
     on($('[data-act="copyrooms"]'), "click", async () => {
       const names = rooms.filter((r) => this._copyRooms.has(r.id)).map((r) => r.name).join(", ");
       if (!confirm(`Wochenplan von ${room.name} für ${names} übernehmen? Deren bisherige Pläne werden ersetzt.`)) return;
-      const ok = await this._call({ type: "heizplan/copy_program", source_room_id: room.id, target_room_ids: [...this._copyRooms] });
+      const ok = await this._call({ type: "heating_manager/copy_program", source_room_id: room.id, target_room_ids: [...this._copyRooms] });
       if (ok) {
         this._copyRooms = new Set();
         this._render();
@@ -594,7 +594,7 @@ class HeizplanCard extends HTMLElement {
       for (const d of this._copyTo) program[d] = JSON.parse(JSON.stringify(blocks));
       const draft = this._draft;
       this._draft = null; // damit _call neu zeichnet
-      const ok = await this._call({ type: "heizplan/set_program", room_id: room.id, program });
+      const ok = await this._call({ type: "heating_manager/set_program", room_id: room.id, program });
       if (ok) {
         this._editDay = null;
       } else {
@@ -750,7 +750,7 @@ class HeizplanCard extends HTMLElement {
   }
 }
 
-class HeizplanCardEditor extends HTMLElement {
+class HeatingCardEditor extends HTMLElement {
   setConfig(config) {
     this._config = { ...config };
     this._render();
@@ -765,7 +765,7 @@ class HeizplanCardEditor extends HTMLElement {
 
   async _loadRooms() {
     try {
-      const data = await this._hass.callWS({ type: "heizplan/get" });
+      const data = await this._hass.callWS({ type: "heating_manager/get" });
       this._rooms = (data.rooms || []).map((r) => ({ value: r.name, label: r.name }));
     } catch (e) {
       this._rooms = [];
@@ -831,14 +831,16 @@ class HeizplanCardEditor extends HTMLElement {
   }
 }
 
-if (!customElements.get("heizplan-card")) customElements.define("heizplan-card", HeizplanCard);
-if (!customElements.get("heizplan-card-editor")) customElements.define("heizplan-card-editor", HeizplanCardEditor);
+if (!customElements.get("heating-manager-card")) customElements.define("heating-manager-card", HeatingCard);
+// Alter Kartenname aus Heizplan (bis 0.3.x), damit bestehende Dashboards weiter laufen
+if (!customElements.get("heizplan-card")) customElements.define("heizplan-card", class extends HeatingCard {});
+if (!customElements.get("heating-manager-card-editor")) customElements.define("heating-manager-card-editor", HeatingCardEditor);
 window.customCards = window.customCards || [];
-if (!window.customCards.some((c) => c.type === "heizplan-card")) {
+if (!window.customCards.some((c) => c.type === "heating-manager-card")) {
   window.customCards.push({
-    type: "heizplan-card",
-    name: "Heizplan",
-    description: "Wochenplan mit Komfort-, Eco- und Nachtstufe pro Raum",
+    type: "heating-manager-card",
+    name: "Heizung",
+    description: "Wochenplan mit Komfort-, Eco- und Nachtstufe pro Raum (alles Weitere im Menüpunkt Heizung)",
     preview: true,
   });
 }

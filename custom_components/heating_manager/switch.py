@@ -8,13 +8,13 @@ from homeassistant.components.switch import SwitchEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from . import HeizplanConfigEntry
-from .entity import HeizplanEntity
+from . import HeatingConfigEntry
+from .entity import HeatingEntity
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: HeizplanConfigEntry,
+    entry: HeatingConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     coordinator = entry.runtime_data
@@ -25,7 +25,7 @@ async def async_setup_entry(
     async_add_entities([VacationSwitch(coordinator)])
 
 
-class PlanSwitch(HeizplanEntity, SwitchEntity):
+class PlanSwitch(HeatingEntity, SwitchEntity):
     def __init__(self, coordinator, room) -> None:
         super().__init__(coordinator, "switch", "plan_active", room)
 
@@ -40,7 +40,7 @@ class PlanSwitch(HeizplanEntity, SwitchEntity):
         await self.coordinator.async_set_active(self._room_id, False)
 
 
-class VacationSwitch(HeizplanEntity, SwitchEntity):
+class VacationSwitch(HeatingEntity, SwitchEntity):
     def __init__(self, coordinator) -> None:
         super().__init__(coordinator, "switch", "vacation")
 

@@ -1,4 +1,4 @@
-"""Gemeinsame Basisklasse der Heizplan-Entitäten."""
+"""Gemeinsame Basisklasse der Heizungs-Entitäten."""
 
 from __future__ import annotations
 
@@ -7,10 +7,10 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import Entity
 
 from .const import DOMAIN, ENTITY_PREFIX
-from .coordinator import HeizplanCoordinator, RoomRuntime
+from .coordinator import HeatingCoordinator, RoomRuntime
 
 
-class HeizplanEntity(Entity):
+class HeatingEntity(Entity):
     """Entität, die bei Änderungen des Koordinators neu schreibt."""
 
     _attr_has_entity_name = True
@@ -18,7 +18,7 @@ class HeizplanEntity(Entity):
 
     def __init__(
         self,
-        coordinator: HeizplanCoordinator,
+        coordinator: HeatingCoordinator,
         platform: str,
         key: str,
         room: RoomRuntime | None = None,
@@ -28,21 +28,21 @@ class HeizplanEntity(Entity):
         self._attr_translation_key = key
         scope = room.room_id if room else coordinator.entry.entry_id
         self._attr_unique_id = f"{scope}_{key}"
-        # Vorgeschlagene (englische) Entity-ID: heating_schedule_<kennung>_<schlüssel>
+        # Vorgeschlagene (englische) Entity-ID: heating_manager_<kennung>_<schlüssel>
         slug = room.slug if room else "global"
         self.entity_id = f"{platform}.{ENTITY_PREFIX}_{slug}_{key}"
         if room:
             self._attr_device_info = DeviceInfo(
                 identifiers={(DOMAIN, room.room_id)},
-                name=f"Heizplan {room.name}",
-                manufacturer="Heizplan",
+                name=f"Heizung {room.name}",
+                manufacturer="Heizung",
                 model="Raum",
             )
         else:
             self._attr_device_info = DeviceInfo(
                 identifiers={(DOMAIN, coordinator.entry.entry_id)},
-                name="Heizplan",
-                manufacturer="Heizplan",
+                name="Heizung",
+                manufacturer="Heizung",
                 model="Übergreifend",
             )
 

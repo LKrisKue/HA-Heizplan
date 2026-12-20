@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 import json
 import logging
+import math
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -17,6 +18,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     ALERT_TYPES,
+    CONF_AIRING_AUTO,
     CONF_ALERTS,
     CONF_AWAY_DELAY,
     CONF_CLIMATE,
@@ -29,6 +31,7 @@ from .const import (
     CONF_NOTIFY_ACTION,
     CONF_NOTIFY_SCRIPT,
     CONF_NOTIFY_URL,
+    CONF_OUTDOOR_HUMIDITY,
     CONF_OUTDOOR_SENSOR,
     CONF_QUIET_END,
     CONF_QUIET_START,
@@ -40,9 +43,11 @@ from .const import (
     CONF_SCHOOL_ENTITY,
     CONF_SCHOOL_WEEKEND,
     CONF_TEMP_SENSOR,
+    CONF_VALVE_EXERCISE,
     CONF_WINDOW_ALERT_BELOW,
     CONF_WINDOW_ALERT_MINUTES,
     CONF_WINDOWS,
+    DEFAULT_AIRING_AUTO,
     DEFAULT_AWAY_DELAY,
     DEFAULT_CLOSE_DELAY,
     DEFAULT_HUMIDITY_MINUTES,
@@ -53,6 +58,7 @@ from .const import (
     DEFAULT_QUIET_END,
     DEFAULT_QUIET_START,
     DEFAULT_WINDOW_ALERT_BELOW,
+    DEFAULT_VALVE_EXERCISE,
     DEFAULT_WINDOW_ALERT_MINUTES,
     DOMAIN,
     HOLIDAY_REFRESH_SECONDS,
@@ -62,6 +68,11 @@ from .const import (
     SUBENTRY_RECIPIENT,
     SUBENTRY_ROOM,
     TICK_SECONDS,
+    VALVE_EXERCISE_MINUTES,
+    VALVE_EXERCISE_MONTHS,
+    VALVE_EXERCISE_START,
+    VALVE_EXERCISE_TEMP,
+    VALVE_EXERCISE_WEEKDAY,
 )
 from .logic import (
     DAYS,
@@ -118,6 +129,11 @@ class RoomRuntime:
     current_humidity: float | None = None
     offset_entity: str | None = None
     remote_entity: str | None = None
+    valve_entity: str | None = None
+    valve: float | None = None
+    dew_point: float | None = None
+    airing_minutes: int | None = None
+    exercising: bool = False
     offset: float | None = None
     offset_limits: tuple[float, float, float] | None = None  # min, max, step
     remote_measurement: bool | None = None
@@ -134,7 +150,7 @@ class RoomRuntime:
     humidity_notified: bool = False
 
 
-class HeizplanCoordinator:
+class HeatingCoordinator:
     """Zentrale Steuerung. Entitäten melden sich über async_add_listener an."""
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
@@ -157,6 +173,7 @@ class HeizplanCoordinator:
         self._warned: set[str] = set()
         self._listeners: list[Callable[[], None]] = []
         self._unsubs: list[Callable[[], None]] = []
+        self._state_unsub: Callable[[], None] | None = None
         self._snapshot: Any = None
         self._running = False
 
@@ -199,6 +216,30 @@ class HeizplanCoordinator:
     @property
     def outdoor_sensor(self) -> str | None:
         return self._conf.get(CONF_OUTDOOR_SENSOR) or None
+
+    @property
+    def outdoor_humidity_sensor(self) -> str | None:
+        return self._conf.get(CONF_OUTDOOR_HUMIDITY) or None
+
+    @property
+    def airing_auto(self) -> bool:
+        return bool(self._conf.get(CONF_AIRING_AUTO, DEFAULT_AIRING_AUTO))
+
+    @property
+    def valve_exercise(self) -> bool:
+        return bool(self._conf.get(CONF_VALVE_EXERCISE, DEFAULT_VALVE_EXERCISE))
+
+    def outdoor(self) -> tuple[float | None, float | None]:
+        return self._read_number(self.outdoor_sensor), self._read_number(self.outdoor_humidity_sensor)
+
+    def _exercise_now(self, now: datetime) -> bool:
+        """Sommerpflege: Mi 11:00–11:03 in den Sommermonaten alle Ventile kurz öffnen."""
+        if not self.valve_exercise or now.month not in VALVE_EXERCISE_MONTHS:
+            return False
+        if now.weekday() != VALVE_EXERCISE_WEEKDAY:
+            return False
+        start = now.replace(hour=VALVE_EXERCISE_START[0], minute=VALVE_EXERCISE_START[1], second=0, microsecond=0)
+        return start <= now < start + timedelta(minutes=VALVE_EXERCISE_MINUTES)
 
     @property
     def window_alert_minutes(self) -> int:
@@ -255,6 +296,10 @@ class HeizplanCoordinator:
     def _notify(self) -> None:
         for update in list(self._listeners):
             update()
+        # Abos von Panel und Karte (überleben ein Neuladen der Integration)
+        hub = getattr(self.hass, "data", {}).get(DOMAIN, {}) if hasattr(self.hass, "data") else {}
+        for send in list(hub.get("ws_subscribers", ())):
+            send(self)
 
     # ------------------------------------------------------------------ Start/Stop
 
@@ -303,23 +348,7 @@ class HeizplanCoordinator:
             self._find_device_entities(room)
             self.rooms[subentry_id] = room
 
-        watched = {r.climate for r in self.rooms.values()}
-        for r in self.rooms.values():
-            watched.update(r.windows)
-            watched.update(
-                e
-                for e in (r.temp_sensor, r.humidity_sensor, r.offset_entity, r.remote_entity)
-                if e
-            )
-        watched.update(self.presence_entities)
-        if self.outdoor_sensor:
-            watched.add(self.outdoor_sensor)
-        if self.holiday_entity:
-            watched.add(self.holiday_entity)
-        if watched:
-            self._unsubs.append(
-                async_track_state_change_event(self.hass, sorted(watched), self._state_changed)
-            )
+        self._track_states()
         self._unsubs.append(
             async_track_time_interval(self.hass, self._tick, timedelta(seconds=TICK_SECONDS))
         )
@@ -328,8 +357,40 @@ class HeizplanCoordinator:
         await self._async_evaluate()
         self._save()
 
+    def _track_states(self) -> None:
+        """Zustandsänderungen der beteiligten Entitäten beobachten (neu nach Einstellungen)."""
+        if self._state_unsub is not None:
+            self._state_unsub()
+            self._state_unsub = None
+        watched = {r.climate for r in self.rooms.values()}
+        for r in self.rooms.values():
+            watched.update(r.windows)
+            watched.update(
+                e
+                for e in (r.temp_sensor, r.humidity_sensor, r.offset_entity, r.remote_entity, r.valve_entity)
+                if e
+            )
+        watched.update(self.presence_entities)
+        for e in (self.outdoor_sensor, self.outdoor_humidity_sensor, self.holiday_entity):
+            if e:
+                watched.add(e)
+        if watched:
+            self._state_unsub = async_track_state_change_event(
+                self.hass, sorted(watched), self._state_changed
+            )
+
+    async def async_options_updated(self) -> None:
+        """Einstellungen geändert: neu beobachten, Kalender neu lesen, auswerten."""
+        self._track_states()
+        self._holiday_refreshed = None
+        self._snapshot = None
+        await self._async_evaluate()
+
     async def async_stop(self) -> None:
         self._running = False
+        if self._state_unsub is not None:
+            self._state_unsub()
+            self._state_unsub = None
         for unsub in self._unsubs:
             unsub()
         self._unsubs.clear()
@@ -353,6 +414,8 @@ class HeizplanCoordinator:
                     room.offset_entity = eid
                 if room.remote_entity is None and eid.startswith("binary_sensor.") and "remote_measurement" in eid:
                     room.remote_entity = eid
+                if room.valve_entity is None and eid.startswith("sensor.") and "valve_position" in eid:
+                    room.valve_entity = eid
         except Exception as err:  # noqa: BLE001 - nur Komfort, darf nichts blockieren
             _LOGGER.debug("Gerätesuche für %s fehlgeschlagen: %s", room.name, err)
 
@@ -504,6 +567,8 @@ class HeizplanCoordinator:
             await self._async_evaluate_room(room, now, force)
 
         snapshot = (
+            self.outdoor(),
+            tuple(self.hass.states.is_state(p, "home") for p in self.presence_entities),
             self.vacation_active,
             self.vacation_until,
             self.holiday_today,
@@ -529,6 +594,9 @@ class HeizplanCoordinator:
                     r.problems,
                     r.window_alert,
                     r.humidity_alert,
+                    r.valve,
+                    r.airing_minutes,
+                    r.exercising,
                     json.dumps(r.raw_program, sort_keys=True),
                 )
                 for r in self.ordered_rooms()
@@ -594,16 +662,20 @@ class HeizplanCoordinator:
                 room.open_any_since = now
             outside = self._read_number(self.outdoor_sensor)
             cold = self.outdoor_sensor is None or (outside is not None and outside < self.window_alert_below)
-            long_open = (now - room.open_any_since).total_seconds() >= self.window_alert_minutes * 60
+            minutes = (airing_minutes(outside) if self.airing_auto else None) or self.window_alert_minutes
+            room.airing_minutes = minutes
+            long_open = (now - room.open_any_since).total_seconds() >= minutes * 60
             room.window_alert = long_open and cold
         else:
             room.open_any_since = None
+            room.airing_minutes = None
             room.window_alert = False
             room.window_notified = False
         if room.window_alert and not room.window_notified and not self._quiet(now):
             names = [self._name_of(w) for w in open_now]
             outside = self._read_number(self.outdoor_sensor)
-            msg = f"{' und '.join(names)} {'ist' if len(names) == 1 else 'sind'} seit {self.window_alert_minutes} Minuten offen"
+            open_min = max(1, round((now - room.open_any_since).total_seconds() / 60))
+            msg = f"{' und '.join(names)} {'ist' if len(names) == 1 else 'sind'} seit {open_min} Minuten offen"
             msg += f", draußen sind es {round(outside)} °C." if outside is not None else "."
             if await self._async_notify(room, "window", f"{room.name}: Fenster offen", msg, f"window_{room.slug}"):
                 room.window_notified = True
@@ -691,6 +763,13 @@ class HeizplanCoordinator:
         room.current_temperature = self._read_number(room.temp_sensor)
         room.current_humidity = self._read_number(room.humidity_sensor)
         self._read_device_extras(room)
+        room.valve = self._read_number(room.valve_entity)
+        temp_for_dew = room.current_temperature
+        if temp_for_dew is None:
+            cs = self.hass.states.get(room.climate)
+            ct = getattr(cs, "attributes", {}).get("current_temperature") if cs is not None else None
+            temp_for_dew = float(ct) if isinstance(ct, (int, float)) else None
+        room.dew_point = dew_point(temp_for_dew, room.current_humidity)
 
         climate_state = self.hass.states.get(room.climate)
         was_available = room.available
@@ -749,18 +828,21 @@ class HeizplanCoordinator:
         if force:
             room.last_applied = None
         if not room.active or room.window.paused or not room.available:
+            room.exercising = False
             return
         if climate_state is not None and climate_state.state == "off":
+            room.exercising = False
             return  # bewusst aus: erst anwenden, wenn wieder Heizen
-        if room.last_applied == room.decision.target:
+        # Sommerpflege: kurz voll öffnen, danach schreibt der Vergleich den Planwert zurück
+        room.exercising = self._exercise_now(now)
+        target = VALVE_EXERCISE_TEMP if room.exercising else room.decision.target
+        if room.last_applied == target:
             return
         if room.retry_after and now < room.retry_after:
             return
-        ok = await self._call_climate(
-            "set_temperature", room, {"temperature": room.decision.target}
-        )
+        ok = await self._call_climate("set_temperature", room, {"temperature": target})
         if ok:
-            room.last_applied = room.decision.target
+            room.last_applied = target
             room.last_written_at = now
             room.retry_after = None
             self._save()
@@ -879,6 +961,18 @@ class HeizplanCoordinator:
             "holiday_today": self.holiday_today,
             "school_today": self.school_today,
             "away": self.away,
+            "outdoor": dict(zip(("temperature", "humidity"), self.outdoor())),
+            "presence": [
+                {
+                    "entity_id": p,
+                    "name": str(getattr(self.hass.states.get(p), "name", None) or p),
+                    "home": self.hass.states.is_state(p, "home"),
+                }
+                for p in self.presence_entities
+            ],
+            "holiday_next": (
+                lambda d: d.isoformat() if d else None
+            )(min((d for d in self.holidays if d >= dt_util.now().date()), default=None)),
             "vacation": {
                 "active": self.vacation_active,
                 "until": self.vacation_until.isoformat() if self.vacation_until else None,
@@ -915,6 +1009,12 @@ class HeizplanCoordinator:
                     "window_alert": r.window_alert,
                     "humidity_alert": r.humidity_alert,
                     "window_open_since": r.open_any_since.isoformat() if r.open_any_since else None,
+                    "airing_minutes": r.airing_minutes,
+                    "valve": r.valve,
+                    "dew_point": r.dew_point,
+                    "exercising": r.exercising,
+                    "windows": list(r.windows),
+                    "slug": r.slug,
                 }
                 for r in self.ordered_rooms()
             ],
@@ -960,3 +1060,26 @@ def _event_dates(ev: dict[str, Any]) -> set[date]:
         return {datetime.fromisoformat(start_raw).date()}
     except ValueError:
         return set()
+
+
+def dew_point(temp: float | None, humidity: float | None) -> float | None:
+    """Taupunkt nach Magnus (°C)."""
+    if temp is None or humidity is None or humidity <= 0:
+        return None
+    gamma = math.log(humidity / 100) + 17.62 * temp / (243.12 + temp)
+    return round(243.12 * gamma / (17.62 - gamma), 1)
+
+
+def airing_minutes(outside: float | None) -> int | None:
+    """Empfohlene Stoßlüftdauer nach Außentemperatur."""
+    if outside is None:
+        return None
+    if outside <= 0:
+        return 5
+    if outside <= 5:
+        return 8
+    if outside <= 10:
+        return 10
+    if outside <= 15:
+        return 15
+    return 20

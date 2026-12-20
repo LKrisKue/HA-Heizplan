@@ -1,4 +1,4 @@
-"""WebSocket-Schnittstelle für die Heizplan-Karte."""
+"""WebSocket-Schnittstelle für Panel und Karte der Heizung."""
 
 from __future__ import annotations
 
@@ -9,8 +9,20 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 
-from .const import DOMAIN
+from .const import DOMAIN, SUBENTRY_RECIPIENT, SUBENTRY_ROOM
+from .setup_api import (
+    async_delete_subentry,
+    async_save_subentry,
+    candidates,
+    config_snapshot,
+    set_options,
+)
 from .logic import STAGES
+
+
+def _entry(hass: HomeAssistant):
+    entries = hass.config_entries.async_entries(DOMAIN)
+    return entries[0] if entries else None
 
 
 def _coordinator(hass: HomeAssistant):
@@ -30,14 +42,18 @@ def async_register_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_set_offset)
     websocket_api.async_register_command(hass, ws_copy_program)
     websocket_api.async_register_command(hass, ws_set_order)
+    websocket_api.async_register_command(hass, ws_config_get)
+    websocket_api.async_register_command(hass, ws_options_set)
+    websocket_api.async_register_command(hass, ws_subentry_save)
+    websocket_api.async_register_command(hass, ws_subentry_delete)
 
 
-@websocket_api.websocket_command({vol.Required("type"): "heizplan/get"})
+@websocket_api.websocket_command({vol.Required("type"): "heating_manager/get"})
 @callback
 def ws_get(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     coordinator = _coordinator(hass)
     if coordinator is None:
-        connection.send_error(msg["id"], "not_loaded", "Heizplan ist nicht geladen")
+        connection.send_error(msg["id"], "not_loaded", "Heizung ist nicht geladen")
         return
     connection.send_result(msg["id"], coordinator.as_dict())
 
@@ -45,7 +61,7 @@ def ws_get(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg:
 @websocket_api.require_admin
 @websocket_api.websocket_command(
     {
-        vol.Required("type"): "heizplan/set_program",
+        vol.Required("type"): "heating_manager/set_program",
         vol.Required("room_id"): str,
         vol.Required("program"): dict,
     }
@@ -69,7 +85,7 @@ async def ws_set_program(
 @websocket_api.require_admin
 @websocket_api.websocket_command(
     {
-        vol.Required("type"): "heizplan/set_room",
+        vol.Required("type"): "heating_manager/set_room",
         vol.Required("room_id"): str,
         vol.Optional("temps"): {vol.In(STAGES): vol.All(vol.Coerce(float), vol.Range(min=5, max=30))},
         vol.Optional("lead"): vol.All(vol.Coerce(int), vol.Range(min=0, max=180)),
@@ -103,7 +119,7 @@ async def ws_set_room(
 @websocket_api.require_admin
 @websocket_api.websocket_command(
     {
-        vol.Required("type"): "heizplan/set_vacation",
+        vol.Required("type"): "heating_manager/set_vacation",
         vol.Required("active"): bool,
         vol.Optional("until"): vol.Any(None, str),  # von alten Karten noch gesendet, wird ignoriert
     }
@@ -114,36 +130,41 @@ async def ws_set_vacation(
 ) -> None:
     coordinator = _coordinator(hass)
     if coordinator is None:
-        connection.send_error(msg["id"], "not_loaded", "Heizplan ist nicht geladen")
+        connection.send_error(msg["id"], "not_loaded", "Heizung ist nicht geladen")
         return
     await coordinator.async_set_vacation(msg["active"])
     connection.send_result(msg["id"], coordinator.as_dict())
 
 
-@websocket_api.websocket_command({vol.Required("type"): "heizplan/subscribe"})
+@websocket_api.websocket_command({vol.Required("type"): "heating_manager/subscribe"})
 @callback
 def ws_subscribe(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Sendet den Zustand sofort und danach bei jeder Änderung."""
-    coordinator = _coordinator(hass)
-    if coordinator is None:
-        connection.send_error(msg["id"], "not_loaded", "Heizplan ist nicht geladen")
-        return
+    """Sendet den Zustand sofort und danach bei jeder Änderung – auch über ein Neuladen hinweg."""
+    subscribers: set = hass.data.setdefault(DOMAIN, {}).setdefault("ws_subscribers", set())
 
     @callback
-    def forward() -> None:
+    def send(coordinator) -> None:
         connection.send_message(websocket_api.event_message(msg["id"], coordinator.as_dict()))
 
-    connection.subscriptions[msg["id"]] = coordinator.async_add_listener(forward)
+    subscribers.add(send)
+
+    @callback
+    def unsubscribe() -> None:
+        subscribers.discard(send)
+
+    connection.subscriptions[msg["id"]] = unsubscribe
     connection.send_result(msg["id"])
-    forward()
+    coordinator = _coordinator(hass)
+    if coordinator is not None:
+        send(coordinator)
 
 
 @websocket_api.require_admin
 @websocket_api.websocket_command(
     {
-        vol.Required("type"): "heizplan/set_offset",
+        vol.Required("type"): "heating_manager/set_offset",
         vol.Required("room_id"): str,
         vol.Required("value"): vol.All(vol.Coerce(float), vol.Range(min=-10, max=10)),
     }
@@ -167,7 +188,7 @@ async def ws_set_offset(
 @websocket_api.require_admin
 @websocket_api.websocket_command(
     {
-        vol.Required("type"): "heizplan/copy_program",
+        vol.Required("type"): "heating_manager/copy_program",
         vol.Required("source_room_id"): str,
         vol.Required("target_room_ids"): [str],
     }
@@ -186,7 +207,7 @@ async def ws_copy_program(
 
 @websocket_api.require_admin
 @websocket_api.websocket_command(
-    {vol.Required("type"): "heizplan/set_order", vol.Required("order"): [str]}
+    {vol.Required("type"): "heating_manager/set_order", vol.Required("order"): [str]}
 )
 @websocket_api.async_response
 async def ws_set_order(
@@ -194,7 +215,86 @@ async def ws_set_order(
 ) -> None:
     coordinator = _coordinator(hass)
     if coordinator is None:
-        connection.send_error(msg["id"], "not_loaded", "Heizplan ist nicht geladen")
+        connection.send_error(msg["id"], "not_loaded", "Heizung ist nicht geladen")
         return
     await coordinator.async_set_room_order(msg["order"])
     connection.send_result(msg["id"], coordinator.as_dict())
+
+
+# ---------------------------------------------------------------------- Einrichtung im Panel
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): "heating_manager/config_get"})
+@callback
+def ws_config_get(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    entry = _entry(hass)
+    if entry is None:
+        connection.send_error(msg["id"], "not_loaded", "Heizung ist nicht eingerichtet")
+        return
+    connection.send_result(msg["id"], {**config_snapshot(entry), "candidates": candidates(hass)})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {vol.Required("type"): "heating_manager/options_set", vol.Required("options"): dict}
+)
+@callback
+def ws_options_set(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    entry = _entry(hass)
+    if entry is None:
+        connection.send_error(msg["id"], "not_loaded", "Heizung ist nicht eingerichtet")
+        return
+    try:
+        set_options(hass, entry, msg["options"])
+    except vol.Invalid as err:
+        connection.send_error(msg["id"], "invalid", str(err))
+        return
+    connection.send_result(msg["id"], config_snapshot(entry))
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "heating_manager/subentry_save",
+        vol.Required("subentry_type"): vol.In([SUBENTRY_ROOM, SUBENTRY_RECIPIENT]),
+        vol.Optional("subentry_id"): str,
+        vol.Required("data"): dict,
+    }
+)
+@callback
+def ws_subentry_save(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    entry = _entry(hass)
+    if entry is None:
+        connection.send_error(msg["id"], "not_loaded", "Heizung ist nicht eingerichtet")
+        return
+    try:
+        sub_id = async_save_subentry(
+            hass, entry, msg["subentry_type"], msg.get("subentry_id"), msg["data"]
+        )
+    except vol.Invalid as err:
+        connection.send_error(msg["id"], "invalid", str(err))
+        return
+    connection.send_result(msg["id"], {"subentry_id": sub_id, **config_snapshot(entry)})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {vol.Required("type"): "heating_manager/subentry_delete", vol.Required("subentry_id"): str}
+)
+@callback
+def ws_subentry_delete(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    entry = _entry(hass)
+    if entry is None or msg["subentry_id"] not in entry.subentries:
+        connection.send_error(msg["id"], "not_found", "Nicht gefunden")
+        return
+    async_delete_subentry(hass, entry, msg["subentry_id"])
+    connection.send_result(msg["id"], config_snapshot(entry))

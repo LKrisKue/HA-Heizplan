@@ -8,7 +8,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
-_path = pathlib.Path(__file__).parent.parent / "custom_components" / "heizplan" / "logic.py"
+_path = pathlib.Path(__file__).parent.parent / "custom_components" / "heating_manager" / "logic.py"
 _spec = importlib.util.spec_from_file_location("heizplan_logic", _path)
 logic = importlib.util.module_from_spec(_spec)
 import sys

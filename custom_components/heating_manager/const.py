@@ -1,15 +1,16 @@
-"""Konstanten für Heizplan."""
+"""Konstanten der Heizung."""
 
 from __future__ import annotations
 
-DOMAIN = "heizplan"
-VERSION = "0.3.1"
+DOMAIN = "heating_manager"
+OLD_DOMAIN = "heizplan"  # bis 0.3.x
+VERSION = "1.0.0"
 
 STORAGE_VERSION = 1
 
-# Präfix der Entity-IDs, z. B. sensor.heating_schedule_living_room_stage
-ENTITY_PREFIX = "heating_schedule"
-OLD_ENTITY_PREFIX = "heizplan"
+# Präfix der Entity-IDs, z. B. sensor.heating_manager_living_room_stage
+ENTITY_PREFIX = "heating_manager"
+OLD_ENTITY_PREFIXES = ("heizplan", "heating_schedule")
 
 # Konfiguration (Haupteintrag / Optionen)
 CONF_HOLIDAY_ENTITY = "holiday_entity"
@@ -33,6 +34,9 @@ CONF_HUMIDITY_MINUTES = "humidity_minutes"
 CONF_QUIET_START = "quiet_start"
 CONF_QUIET_END = "quiet_end"
 CONF_NOTIFY_URL = "notify_url"
+CONF_OUTDOOR_HUMIDITY = "outdoor_humidity_entity"
+CONF_AIRING_AUTO = "airing_auto"  # Lüftdauer nach Außentemperatur statt fester Minuten
+CONF_VALVE_EXERCISE = "valve_exercise"  # Sommerpflege der Ventile
 
 DEFAULT_WINDOW_ALERT_MINUTES = 15
 DEFAULT_WINDOW_ALERT_BELOW = 10.0
@@ -41,6 +45,13 @@ DEFAULT_HUMIDITY_MINUTES = 10
 DEFAULT_QUIET_START = "22:00:00"
 DEFAULT_QUIET_END = "07:00:00"
 DEFAULT_NOTIFY_URL = "/lovelace/{room}"
+DEFAULT_AIRING_AUTO = True
+DEFAULT_VALVE_EXERCISE = False
+VALVE_EXERCISE_MONTHS = (5, 6, 7, 8, 9)  # nur außerhalb der Heizzeit
+VALVE_EXERCISE_WEEKDAY = 2  # Mittwoch
+VALVE_EXERCISE_START = (11, 0)
+VALVE_EXERCISE_MINUTES = 3
+VALVE_EXERCISE_TEMP = 30.0
 HUMIDITY_HYSTERESIS = 2.0  # erst unter Schwelle − 2 % gilt ein neuer Hinweis
 
 # Konfiguration (Raum-Unterelement)
@@ -66,4 +77,7 @@ TICK_SECONDS = 15
 HOLIDAY_REFRESH_SECONDS = 3600
 PROBLEM_DELAY_SECONDS = 600  # so lange darf ein Gerät/Fühler ausfallen, bevor gemeldet wird
 
-FRONTEND_URL = "/heizplan_static/heizplan-card.js"
+STATIC_URL = "/heating_manager_static"
+FRONTEND_URL = f"{STATIC_URL}/heating-manager-card.js"
+PANEL_URL = f"{STATIC_URL}/heating-manager-panel.js"
+PANEL_PATH = "heizung"  # /heizung in der Seitenleiste

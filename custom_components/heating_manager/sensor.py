@@ -10,14 +10,14 @@ from homeassistant.const import UnitOfTemperature
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from . import HeizplanConfigEntry
-from .entity import HeizplanEntity
+from . import HeatingConfigEntry
+from .entity import HeatingEntity
 from .logic import STAGES
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: HeizplanConfigEntry,
+    entry: HeatingConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     coordinator = entry.runtime_data
@@ -35,7 +35,7 @@ async def async_setup_entry(
         )
 
 
-class StageSensor(HeizplanEntity, SensorEntity):
+class StageSensor(HeatingEntity, SensorEntity):
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_options = list(STAGES)
 
@@ -67,7 +67,7 @@ class StageSensor(HeizplanEntity, SensorEntity):
         }
 
 
-class TargetSensor(HeizplanEntity, SensorEntity):
+class TargetSensor(HeatingEntity, SensorEntity):
     _attr_device_class = SensorDeviceClass.TEMPERATURE
     _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
 
@@ -79,7 +79,7 @@ class TargetSensor(HeizplanEntity, SensorEntity):
         return self.room.decision.target if self.room.decision else None
 
 
-class NextChangeSensor(HeizplanEntity, SensorEntity):
+class NextChangeSensor(HeatingEntity, SensorEntity):
     _attr_device_class = SensorDeviceClass.TIMESTAMP
 
     def __init__(self, coordinator, room) -> None:

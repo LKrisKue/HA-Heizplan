@@ -2,38 +2,19 @@
   "config": {
     "step": {
       "user": {
-        "title": "Heizplan einrichten",
-        "description": "Feiertage und Anwesenheit sind optional. Räume fügst du danach über „Raum hinzufügen“ hinzu.",
+        "title": "Heizung hinzufügen",
+        "description": "Räume, Empfänger und Einstellungen richtest du danach in der Seitenleiste unter „Heizung“ ein."
+      },
+      "migrate": {
+        "title": "Heizplan übernehmen",
+        "description": "Es gibt noch eine Einrichtung von Heizplan.\n\nRäume: {rooms}\nEmpfänger: {recipients}\n\nBeim Übernehmen bleiben Wochenpläne, Temperaturen und Einstellungen erhalten. Die Entitäten heißen danach heating_manager_* (Verlauf bleibt), der alte Heizplan-Eintrag wird entfernt.",
         "data": {
-          "holiday_entity": "Feiertage (Kalender oder Binärsensor)",
-          "school_holiday_entity": "Schulferien (Kalender)",
-          "presence_entities": "Personen für „alle weg“",
-          "away_delay": "Verzögerung „alle weg“ (Minuten)",
-          "window_open_delay": "Fenster offen bis Pause (Sekunden, Standard für neue Räume)",
-          "window_close_delay": "Fenster zu bis Wiederaufnahme (Sekunden, Standard für neue Räume)",
-          "notify_script": "Benachrichtigungs-Skript (optional, zusätzlich)",
-          "outdoor_temperature_entity": "Außentemperatur-Fühler",
-          "window_alert_minutes": "Fenster offen: erinnern nach (Minuten)",
-          "window_alert_below": "…nur wenn draußen unter (°C)",
-          "humidity_threshold": "Luftfeuchte: erinnern über (%)",
-          "humidity_minutes": "…für mindestens (Minuten)",
-          "quiet_start": "Keine Benachrichtigungen ab",
-          "quiet_end": "Keine Benachrichtigungen bis",
-          "notify_url": "Link der Benachrichtigung"
-        },
-        "data_description": {
-          "holiday_entity": "Ein Kalender mit ganztägigen Feiertagen (z. B. calendar.feiertage). Feiertage gelten wie Sonntag.",
-          "presence_entities": "Sind alle diese Personen nicht zu Hause, wird auf höchstens Eco abgesenkt.",
-          "school_holiday_entity": "Optional, z. B. calendar.schulferien. Räume mit der Option „In den Schulferien Wochenendplan“ heizen an Ferientagen (Mo–Fr) nach dem Samstagsplan.",
-          "window_open_delay": "Pro Raum änderbar in der Karte (Einstellungen → Fensterpause) oder über die Zahl-Entitäten des Raums.",
-          "notify_script": "Optional. Normalerweise legst du Empfänger direkt in Heizplan an („Empfänger hinzufügen“). Ein Skript bekommt title, message, tag und url.",
-          "outdoor_temperature_entity": "Optional, z. B. sensor.eve_weather_temperature. Leer = Erinnerung unabhängig von der Außentemperatur.",
-          "notify_url": "{room} wird durch die Kennung des Raums ersetzt, z. B. /lovelace/{room} → /lovelace/bedroom."
+          "take_over": "Einrichtung von Heizplan übernehmen"
         }
       }
     },
     "abort": {
-      "already_configured": "Heizplan ist bereits eingerichtet."
+      "already_configured": "Die Heizung ist bereits eingerichtet."
     }
   },
   "config_subentries": {
@@ -58,11 +39,11 @@
             "offset_entity": "Temperatur-Offset (Zahl)"
           },
           "data_description": {
-            "slug": "Englisch, ohne Leerzeichen, z. B. bedroom. Daraus entstehen Entity-IDs wie sensor.heating_schedule_bedroom_stage. Leer lassen = aus dem Namen.",
+            "slug": "Englisch, ohne Leerzeichen, z. B. bedroom. Daraus entstehen Entity-IDs wie sensor.heating_manager_bedroom_stage. Leer lassen = aus dem Namen.",
             "window_entities": "Optional. Offene Fenster pausieren die Heizung.",
             "temperature_entity": "Optional. Ist-Temperatur für Karte und Attribute, z. B. der Raumthermostat statt des Heizkörperthermostats. Die Regelung ändert sich dadurch nicht.",
             "humidity_entity": "Optional. Luftfeuchte für Karte und Attribute.",
-            "school_holidays_weekend": "Mo–Fr in den Ferien gilt der Samstagsplan. Braucht einen Ferienkalender in den Heizplan-Optionen.",
+            "school_holidays_weekend": "Mo–Fr in den Ferien gilt der Samstagsplan. Braucht einen Ferienkalender in den Heizungs-Einstellungen.",
             "offset_entity": "Leer lassen = automatisch am Thermostat suchen. Nur zur Anzeige und zum Einstellen in der Karte."
           }
         },
@@ -80,7 +61,7 @@
           "data_description": {
             "temperature_entity": "Optional. Ist-Temperatur für Karte und Attribute, z. B. der Raumthermostat statt des Heizkörperthermostats. Die Regelung ändert sich dadurch nicht.",
             "humidity_entity": "Optional. Luftfeuchte für Karte und Attribute.",
-            "school_holidays_weekend": "Mo–Fr in den Ferien gilt der Samstagsplan. Braucht einen Ferienkalender in den Heizplan-Optionen.",
+            "school_holidays_weekend": "Mo–Fr in den Ferien gilt der Samstagsplan. Braucht einen Ferienkalender in den Heizungs-Einstellungen.",
             "offset_entity": "Leer lassen = automatisch am Thermostat suchen. Nur zur Anzeige und zum Einstellen in der Karte."
           }
         }
@@ -140,7 +121,7 @@
   "options": {
     "step": {
       "init": {
-        "title": "Heizplan-Optionen",
+        "title": "Heizungs-Einstellungen",
         "data": {
           "holiday_entity": "Feiertage (Kalender oder Binärsensor)",
           "school_holiday_entity": "Schulferien (Kalender)",
@@ -161,7 +142,7 @@
         "data_description": {
           "school_holiday_entity": "Optional, z. B. calendar.schulferien. Räume mit der Option „In den Schulferien Wochenendplan“ heizen an Ferientagen (Mo–Fr) nach dem Samstagsplan.",
           "window_open_delay": "Pro Raum änderbar in der Karte (Einstellungen → Fensterpause) oder über die Zahl-Entitäten des Raums.",
-          "notify_script": "Optional. Normalerweise legst du Empfänger direkt in Heizplan an („Empfänger hinzufügen“). Ein Skript bekommt title, message, tag und url.",
+          "notify_script": "Optional. Normalerweise legst du Empfänger direkt unter Heizung an („Empfänger hinzufügen“). Ein Skript bekommt title, message, tag und url.",
           "outdoor_temperature_entity": "Optional, z. B. sensor.eve_weather_temperature. Leer = Erinnerung unabhängig von der Außentemperatur.",
           "notify_url": "{room} wird durch die Kennung des Raums ersetzt, z. B. /lovelace/{room} → /lovelace/bedroom."
         }

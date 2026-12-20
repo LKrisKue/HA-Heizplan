@@ -8,13 +8,13 @@ from homeassistant.components.binary_sensor import BinarySensorDeviceClass, Bina
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from . import HeizplanConfigEntry
-from .entity import HeizplanEntity
+from . import HeatingConfigEntry
+from .entity import HeatingEntity
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: HeizplanConfigEntry,
+    entry: HeatingConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     coordinator = entry.runtime_data
@@ -32,7 +32,7 @@ async def async_setup_entry(
             )
 
 
-class HolidayToday(HeizplanEntity, BinarySensorEntity):
+class HolidayToday(HeatingEntity, BinarySensorEntity):
     """An, wenn heute ein Feiertag ist (es gilt der Sonntagsplan)."""
 
     def __init__(self, coordinator) -> None:
@@ -43,7 +43,7 @@ class HolidayToday(HeizplanEntity, BinarySensorEntity):
         return self.coordinator.holiday_today
 
 
-class AwayBinary(HeizplanEntity, BinarySensorEntity):
+class AwayBinary(HeatingEntity, BinarySensorEntity):
     """An, wenn alle konfigurierten Personen länger als die Verzögerung weg sind."""
 
     def __init__(self, coordinator) -> None:
@@ -54,7 +54,7 @@ class AwayBinary(HeizplanEntity, BinarySensorEntity):
         return self.coordinator.away
 
 
-class RoomProblem(HeizplanEntity, BinarySensorEntity):
+class RoomProblem(HeatingEntity, BinarySensorEntity):
     """An, wenn Thermostat oder Raumfühler seit 10 Minuten nicht erreichbar sind."""
 
     _attr_device_class = BinarySensorDeviceClass.PROBLEM
@@ -75,7 +75,7 @@ class RoomProblem(HeizplanEntity, BinarySensorEntity):
         }
 
 
-class RoomAlert(HeizplanEntity, BinarySensorEntity):
+class RoomAlert(HeatingEntity, BinarySensorEntity):
     """Fenster zu lange offen (bei Kälte) bzw. Luftfeuchte zu hoch – lüften."""
 
     def __init__(self, coordinator, room, key: str) -> None:

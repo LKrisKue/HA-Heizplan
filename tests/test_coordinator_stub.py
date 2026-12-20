@@ -14,7 +14,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
-PKG = pathlib.Path(__file__).parent.parent / "custom_components" / "heizplan"
+PKG = pathlib.Path(__file__).parent.parent / "custom_components" / "heating_manager"
 TZ = timezone(timedelta(hours=1))
 
 
@@ -109,6 +109,7 @@ class FakeHass:
     def __init__(self):
         self.states = FakeStates()
         self.services = FakeServices(self)
+        self.data = {}
 
     def async_create_task(self, coro):
         coro.close()
@@ -130,14 +131,14 @@ class FakeEntry:
 def env():
     clock = {"now": datetime(2026, 6, 15, 6, 0, tzinfo=TZ)}  # Montag
     _install_stubs(clock)
-    for name in [n for n in sys.modules if n.startswith("heizplan")]:
+    for name in [n for n in sys.modules if n.startswith("heating_manager")]:
         del sys.modules[name]
-    pkg = types.ModuleType("heizplan")
+    pkg = types.ModuleType("heating_manager")
     pkg.__path__ = [str(PKG)]
-    sys.modules["heizplan"] = pkg
+    sys.modules["heating_manager"] = pkg
     import importlib
 
-    coord_mod = importlib.import_module("heizplan.coordinator")
+    coord_mod = importlib.import_module("heating_manager.coordinator")
     hass = FakeHass()
     hass.states.d["climate.bad"] = FakeState("heat")
     hass.states.d["binary_sensor.bad_fenster"] = FakeState("off")
@@ -156,7 +157,7 @@ def env():
             )
         },
     )
-    c = coord_mod.HeizplanCoordinator(hass, entry)
+    c = coord_mod.HeatingCoordinator(hass, entry)
     return clock, hass, c
 
 
@@ -476,6 +477,7 @@ def _vent_env(env, **extra):
         {
             "notify_script": "script.notify_people_home",
             "outdoor_temperature_entity": "sensor.draussen",
+            "airing_auto": False,
             **extra,
         }
     )
@@ -614,3 +616,52 @@ def test_recipient_without_person_always_gets_it(env):
         "only_when_home": True, "alerts": ["window"]}, "recipient")
     _open_window_long(clock, hass, c)
     assert [svc for svc, _ in _push(hass)] == ["mobile_app_tablet"]
+
+
+
+def test_airing_duration_follows_outdoor_temperature(env):
+    clock, hass, c = _vent_env(env, airing_auto=True)  # draußen 4,6 °C -> 8 min
+    run(c.async_start())
+    hass.states.d["binary_sensor.bad_fenster"] = FakeState("on")
+    run(c._async_evaluate())
+    assert c.rooms["r1"].airing_minutes == 8
+    clock["now"] += timedelta(minutes=7)
+    run(c._async_evaluate())
+    assert not c.rooms["r1"].window_alert
+    clock["now"] += timedelta(minutes=1)
+    run(c._async_evaluate())
+    assert c.rooms["r1"].window_alert
+    assert "seit 8 Minuten offen" in _notifies(hass)[-1]["variables"]["message"]
+
+
+def test_dew_point_and_valve(env):
+    clock, hass, c = env
+    sub = c.entry.subentries["r1"]
+    sub.data = {**sub.data, "temperature_entity": "sensor.t", "humidity_entity": "sensor.h"}
+    hass.states.d["sensor.t"] = FakeState("21.5")
+    hass.states.d["sensor.h"] = FakeState("53")
+    run(c.async_start())
+    room = c.as_dict()["rooms"][0]
+    assert room["dew_point"] == 11.5
+
+
+def test_valve_exercise_in_summer(env):
+    clock, hass, c = env
+    c.entry.data["valve_exercise"] = True
+    clock["now"] = datetime(2026, 6, 17, 10, 59, tzinfo=TZ)  # Mittwoch
+    run(c.async_start())
+    first = temps_set(hass)[-1]
+    clock["now"] = datetime(2026, 6, 17, 11, 0, tzinfo=TZ)
+    run(c._async_evaluate())
+    assert temps_set(hass)[-1] == 30.0
+    clock["now"] = datetime(2026, 6, 17, 11, 3, tzinfo=TZ)
+    run(c._async_evaluate())
+    assert temps_set(hass)[-1] == first  # Planwert wieder da
+
+
+def test_no_valve_exercise_in_winter(env):
+    clock, hass, c = env
+    c.entry.data["valve_exercise"] = True
+    clock["now"] = datetime(2026, 12, 16, 11, 1, tzinfo=TZ)  # Mittwoch im Dezember
+    run(c.async_start())
+    assert 30.0 not in temps_set(hass)

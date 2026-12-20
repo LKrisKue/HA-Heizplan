@@ -1,4 +1,4 @@
-"""Reine Planungslogik für Heizplan (ohne Home-Assistant-Abhängigkeiten).
+"""Reine Planungslogik der Heizung (ohne Home-Assistant-Abhängigkeiten).
 
 Alles hier ist bewusst frei von HA-Importen, damit es einzeln getestet werden kann.
 """
