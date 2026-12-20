@@ -1,0 +1,82 @@
+"""Sensoren: aktuelle Stufe, Plan-Solltemperatur, nächster Wechsel."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
+from homeassistant.const import UnitOfTemperature
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+
+from . import HeizplanConfigEntry
+from .entity import HeizplanEntity
+from .logic import STAGES
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: HeizplanConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    coordinator = entry.runtime_data
+    for subentry_id in entry.subentries:
+        room = coordinator.rooms.get(subentry_id)
+        if room is None:
+            continue
+        async_add_entities(
+            [
+                StageSensor(coordinator, room),
+                TargetSensor(coordinator, room),
+                NextChangeSensor(coordinator, room),
+            ],
+            config_subentry_id=subentry_id,
+        )
+
+
+class StageSensor(HeizplanEntity, SensorEntity):
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = list(STAGES)
+
+    def __init__(self, coordinator, room) -> None:
+        super().__init__(coordinator, "sensor", "stage", room)
+
+    @property
+    def native_value(self) -> str | None:
+        return self.room.decision.stage if self.room.decision else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        room, decision = self.room, self.room.decision
+        return {
+            "planned_stage": decision.planned_stage if decision else None,
+            "reason": decision.reason if decision else None,
+            "window_paused": room.window.paused,
+            "plan_active": room.active,
+            "climate_entity": room.climate,
+            "next_stage": room.next_stage,
+        }
+
+
+class TargetSensor(HeizplanEntity, SensorEntity):
+    _attr_device_class = SensorDeviceClass.TEMPERATURE
+    _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
+
+    def __init__(self, coordinator, room) -> None:
+        super().__init__(coordinator, "sensor", "target", room)
+
+    @property
+    def native_value(self) -> float | None:
+        return self.room.decision.target if self.room.decision else None
+
+
+class NextChangeSensor(HeizplanEntity, SensorEntity):
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+
+    def __init__(self, coordinator, room) -> None:
+        super().__init__(coordinator, "sensor", "next_change", room)
+
+    @property
+    def native_value(self) -> datetime | None:
+        return self.room.next_change_at

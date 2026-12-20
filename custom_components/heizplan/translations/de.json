@@ -1,0 +1,152 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Heizplan einrichten",
+        "description": "Feiertage und Anwesenheit sind optional. Räume fügst du danach über „Raum hinzufügen“ hinzu.",
+        "data": {
+          "holiday_entity": "Feiertage (Kalender oder Binärsensor)",
+          "presence_entities": "Personen für „alle weg“",
+          "away_delay": "Verzögerung „alle weg“ (Minuten)",
+          "window_open_delay": "Fenster offen bis Pause (Sekunden)",
+          "window_close_delay": "Fenster zu bis Wiederaufnahme (Sekunden)"
+        },
+        "data_description": {
+          "holiday_entity": "Ein Kalender mit ganztägigen Feiertagen (z. B. calendar.feiertage). Feiertage gelten wie Sonntag.",
+          "presence_entities": "Sind alle diese Personen nicht zu Hause, wird auf höchstens Eco abgesenkt."
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "Heizplan ist bereits eingerichtet."
+    }
+  },
+  "config_subentries": {
+    "room": {
+      "title": "Raum",
+      "initiate_flow": {
+        "user": "Raum hinzufügen",
+        "reconfigure": "Raum ändern"
+      },
+      "entry_type": "Raum",
+      "step": {
+        "user": {
+          "title": "Raum hinzufügen",
+          "data": {
+            "name": "Name",
+            "slug": "Kennung für Entity-IDs",
+            "climate_entity": "Thermostat",
+            "window_entities": "Fensterkontakte"
+          },
+          "data_description": {
+            "slug": "Englisch, ohne Leerzeichen, z. B. bedroom. Daraus entstehen Entity-IDs wie sensor.heizplan_bedroom_stage. Leer lassen = aus dem Namen.",
+            "window_entities": "Optional. Offene Fenster pausieren die Heizung."
+          }
+        },
+        "reconfigure": {
+          "title": "Raum ändern",
+          "data": {
+            "name": "Name",
+            "climate_entity": "Thermostat",
+            "window_entities": "Fensterkontakte"
+          }
+        }
+      },
+      "error": {
+        "invalid_slug": "Ungültige Kennung.",
+        "slug_exists": "Diese Kennung wird schon verwendet."
+      },
+      "abort": {
+        "reconfigure_successful": "Raum aktualisiert."
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Heizplan-Optionen",
+        "data": {
+          "holiday_entity": "Feiertage (Kalender oder Binärsensor)",
+          "presence_entities": "Personen für „alle weg“",
+          "away_delay": "Verzögerung „alle weg“ (Minuten)",
+          "window_open_delay": "Fenster offen bis Pause (Sekunden)",
+          "window_close_delay": "Fenster zu bis Wiederaufnahme (Sekunden)"
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "stage": {
+        "name": "Stufe",
+        "state": {
+          "comfort": "Komfort",
+          "eco": "Eco",
+          "night": "Nacht"
+        },
+        "state_attributes": {}
+      },
+      "target": {
+        "name": "Plan-Solltemperatur"
+      },
+      "next_change": {
+        "name": "Nächster Wechsel"
+      }
+    },
+    "switch": {
+      "plan_active": {
+        "name": "Plan aktiv"
+      },
+      "vacation": {
+        "name": "Urlaubsmodus"
+      }
+    },
+    "number": {
+      "temp_comfort": {
+        "name": "Komfort"
+      },
+      "temp_eco": {
+        "name": "Eco"
+      },
+      "temp_night": {
+        "name": "Nacht"
+      },
+      "lead": {
+        "name": "Vorheizen"
+      }
+    },
+    "date": {
+      "vacation_until": {
+        "name": "Urlaub bis"
+      }
+    },
+    "binary_sensor": {
+      "holiday_today": {
+        "name": "Feiertag heute"
+      },
+      "away": {
+        "name": "Alle weg"
+      }
+    }
+  },
+  "services": {
+    "set_vacation": {
+      "name": "Urlaubsmodus setzen",
+      "description": "Schaltet den Urlaubsmodus ein oder aus (alle Räume höchstens Eco).",
+      "fields": {
+        "active": {
+          "name": "Aktiv",
+          "description": "Urlaubsmodus ein oder aus."
+        },
+        "until": {
+          "name": "Bis",
+          "description": "Letzter Urlaubstag. Leer = bis zum Ausschalten."
+        }
+      }
+    },
+    "apply_now": {
+      "name": "Plan jetzt anwenden",
+      "description": "Schreibt die aktuellen Solltemperaturen aller Räume sofort auf die Thermostate."
+    }
+  }
+}

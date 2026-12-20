@@ -1,1 +1,99 @@
-# HA-Heizplan
+# Heizplan für Home Assistant
+
+Wochenpläne mit drei Stufen (**Komfort**, **Eco**, **Nacht**) pro Raum für Heizkörperthermostate.
+Feiertage gelten wie Sonntag. Enthalten sind außerdem Absenkung bei Abwesenheit, ein Urlaubsmodus,
+die Fensterpause und eine Wochenkarte zum Bearbeiten direkt im Dashboard.
+
+> **Status: 0.1.0, bisher nur mit Unit-Tests geprüft, noch nicht gegen ein echtes Home Assistant
+> gelaufen.** Zuerst einen Raum anbinden, beobachten, dann die anderen.
+
+## Funktionen
+
+- **Pro Raum** ein Wochenplan aus Blöcken (Beginn + Stufe) und eigene Temperaturen für Komfort, Eco und Nacht.
+- **Feiertage wie Sonntag**: Quelle ist ein Kalender mit ganztägigen Feiertagen (z. B. `calendar.feiertage`)
+  oder ein Binärsensor (z. B. Workday; dann gilt nur „heute“).
+- **Vorheizen** pro Raum: Beginnt in X Minuten eine wärmere Stufe, wird sie schon jetzt gesetzt.
+  Absenken passiert nie vorzeitig.
+- **Alle weg**: Sind alle gewählten Personen länger als die eingestellte Zeit nicht zu Hause, gilt höchstens Eco
+  (Nacht bleibt Nacht).
+- **Urlaubsmodus**: alle Räume höchstens Eco, optional bis zu einem Datum (letzter Urlaubstag).
+- **Fensterpause**: Ein Fenster ist nach 2 Minuten offen und der Raum steht auf „Heizen“ → Thermostat aus.
+  Alle Fenster 30 Sekunden zu → wieder „Heizen“, danach gilt sofort wieder der Plan.
+  Anders als der bisherige Blueprint **überlebt die Pause einen Neustart** von Home Assistant.
+- **Respektiert Handeingriffe**: Die Solltemperatur wird nur geschrieben, wenn sich der Planwert ändert.
+  Wer am Thermostat dreht, behält die Einstellung bis zum nächsten Planwechsel.
+  Steht ein Thermostat auf „Aus“, wird nichts darauf geschrieben.
+
+## Installation
+
+1. In Home Assistant: **Einstellungen → Marketplace** → ⋮ → **Eigene Repositories** →
+   `https://github.com/LKrisKue/HA-Heizplan` eintragen, Typ **Integration** → herunterladen.
+2. Home Assistant **neu starten**.
+
+Alternativ den Ordner `custom_components/heizplan` nach `/config/custom_components/` kopieren und neu starten.
+
+## Einrichtung
+
+1. **Einstellungen → Geräte & Dienste → Integration hinzufügen → Heizplan**.
+   Feiertags-Kalender und Personen sind optional, Verzögerungen haben Standardwerte.
+2. Auf dem Eintrag **Raum hinzufügen**: Name, Kennung (englisch, bestimmt die Entity-IDs, z. B. `bedroom`),
+   Thermostat (`climate.*`) und optional Fensterkontakte. Pro Raum ein Eintrag.
+3. Karte ins Dashboard: `type: custom:heizplan-card` (wird mit der Integration automatisch geladen,
+   keine Ressource nötig). Optional: `title:` und `room:` (nur ein Raum).
+
+Startplan pro Raum: Mo–Fr Nacht, 05:30 Komfort, 08:00 Eco, 16:00 Komfort, 22:00 Nacht; Sa/So 07:00–22:30 Komfort.
+Startwerte: Komfort 21 °C, Eco 19 °C, Nacht 17 °C, Vorheizen 30 min.
+
+## Vorrang der Regeln
+
+1. Fensterpause: Thermostat aus, kein Planwert wird geschrieben.
+2. Urlaubsmodus: höchstens Eco.
+3. Alle weg: höchstens Eco.
+4. Sonst der Plan (mit Vorheizen).
+
+## Wichtig bei Umstieg von der Fenster-Blueprint-Automation
+
+Die Fensterpause ist in Heizplan enthalten. **Die bisherigen Automationen „Heizung: Fenster offen – …“
+für die Räume, die Heizplan steuert, müssen ausgeschaltet werden.** Sonst schalten zwei Stellen
+gleichzeitig. Die Fenstererkennung in der Eve-App bleibt aus. Der Temperatur-Offset der Thermostate bleibt 0.
+
+## Entitäten
+
+Pro Raum (Entity-ID-Muster `<domain>.heizplan_<kennung>_<schlüssel>`):
+
+| Schlüssel | Typ | Bedeutung |
+|---|---|---|
+| `stage` | sensor | aktuelle Stufe (Attribute: Grund, Fensterpause, nächste Stufe) |
+| `target` | sensor | Solltemperatur laut Plan |
+| `next_change` | sensor | Zeitpunkt des nächsten Wechsels |
+| `plan_active` | switch | Plan für diesen Raum an/aus (aus = es wird nichts geschrieben) |
+| `temp_comfort`, `temp_eco`, `temp_night` | number | Temperaturen der Stufen |
+| `lead` | number | Vorheizen in Minuten |
+
+Übergreifend (`heizplan_global_…`): `vacation` (switch), `vacation_until` (date), `holiday_today` und `away` (binary_sensor).
+
+Die Pläne selbst (Zeitblöcke) werden in der Karte bearbeitet und liegen im Home-Assistant-Speicher, sind also Teil von Backups.
+
+## Dienste
+
+- `heizplan.set_vacation` (`active`, optional `until`)
+- `heizplan.apply_now` – schreibt die aktuellen Planwerte aller Räume sofort
+
+## Bekannte Grenzen
+
+- Nur Thermostate mit **einer** Solltemperatur (kein Bereich Min/Max).
+- Bei einem Binärsensor als Feiertagsquelle ist nur „heute“ bekannt; Vorheizen über Mitternacht
+  in einen Feiertag hinein funktioniert nur mit einem Kalender.
+- Die Karte bearbeitet immer einen Tag; Blöcke mit gleicher Stufe hintereinander werden zusammengefasst.
+- Bearbeiten ist nur Administratoren erlaubt.
+
+## Entwicklung
+
+```bash
+pip install pytest
+python -m pytest -q tests
+node --check custom_components/heizplan/frontend/heizplan-card.js
+```
+
+Die Tests decken die Planlogik und den Koordinator (mit Attrappen für Home Assistant) ab,
+nicht den Config-Flow und nicht die Entitäten gegen ein echtes Home Assistant.

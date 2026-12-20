@@ -1,0 +1,143 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Set up Heizplan",
+        "description": "Holidays and presence are optional. Add rooms afterwards with \"Add room\".",
+        "data": {
+          "holiday_entity": "Holidays (calendar or binary sensor)",
+          "presence_entities": "People for \"everyone away\"",
+          "away_delay": "Delay for \"everyone away\" (minutes)",
+          "window_open_delay": "Window open until pause (seconds)",
+          "window_close_delay": "Window closed until resume (seconds)"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "Heizplan is already set up."
+    }
+  },
+  "config_subentries": {
+    "room": {
+      "title": "Room",
+      "initiate_flow": {
+        "user": "Add room",
+        "reconfigure": "Edit room"
+      },
+      "entry_type": "Room",
+      "step": {
+        "user": {
+          "title": "Add room",
+          "data": {
+            "name": "Name",
+            "slug": "Identifier for entity IDs",
+            "climate_entity": "Thermostat",
+            "window_entities": "Window sensors"
+          }
+        },
+        "reconfigure": {
+          "title": "Edit room",
+          "data": {
+            "name": "Name",
+            "climate_entity": "Thermostat",
+            "window_entities": "Window sensors"
+          }
+        }
+      },
+      "error": {
+        "invalid_slug": "Invalid identifier.",
+        "slug_exists": "This identifier is already in use."
+      },
+      "abort": {
+        "reconfigure_successful": "Room updated."
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Heizplan options",
+        "data": {
+          "holiday_entity": "Holidays (calendar or binary sensor)",
+          "presence_entities": "People for \"everyone away\"",
+          "away_delay": "Delay for \"everyone away\" (minutes)",
+          "window_open_delay": "Window open until pause (seconds)",
+          "window_close_delay": "Window closed until resume (seconds)"
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "stage": {
+        "name": "Stage",
+        "state": {
+          "comfort": "Comfort",
+          "eco": "Eco",
+          "night": "Night"
+        }
+      },
+      "target": {
+        "name": "Planned target"
+      },
+      "next_change": {
+        "name": "Next change"
+      }
+    },
+    "switch": {
+      "plan_active": {
+        "name": "Plan active"
+      },
+      "vacation": {
+        "name": "Vacation mode"
+      }
+    },
+    "number": {
+      "temp_comfort": {
+        "name": "Comfort"
+      },
+      "temp_eco": {
+        "name": "Eco"
+      },
+      "temp_night": {
+        "name": "Night"
+      },
+      "lead": {
+        "name": "Preheat"
+      }
+    },
+    "date": {
+      "vacation_until": {
+        "name": "Vacation until"
+      }
+    },
+    "binary_sensor": {
+      "holiday_today": {
+        "name": "Holiday today"
+      },
+      "away": {
+        "name": "Everyone away"
+      }
+    }
+  },
+  "services": {
+    "set_vacation": {
+      "name": "Set vacation mode",
+      "description": "Turns vacation mode on or off (all rooms at most Eco).",
+      "fields": {
+        "active": {
+          "name": "Active",
+          "description": "Vacation mode on or off."
+        },
+        "until": {
+          "name": "Until",
+          "description": "Last vacation day. Empty = until turned off."
+        }
+      }
+    },
+    "apply_now": {
+      "name": "Apply plan now",
+      "description": "Writes the current target temperatures of all rooms to the thermostats immediately."
+    }
+  }
+}

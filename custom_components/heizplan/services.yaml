@@ -1,0 +1,12 @@
+set_vacation:
+  fields:
+    active:
+      required: true
+      default: true
+      selector:
+        boolean:
+    until:
+      required: false
+      selector:
+        date:
+apply_now:

@@ -1,0 +1,118 @@
+"""WebSocket-Schnittstelle für die Heizplan-Karte."""
+
+from __future__ import annotations
+
+from datetime import date
+from typing import Any
+
+import voluptuous as vol
+
+from homeassistant.components import websocket_api
+from homeassistant.core import HomeAssistant, callback
+
+from .const import DOMAIN
+from .logic import STAGES
+
+
+def _coordinator(hass: HomeAssistant):
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        if getattr(entry, "runtime_data", None) is not None:
+            return entry.runtime_data
+    return None
+
+
+@callback
+def async_register_websocket(hass: HomeAssistant) -> None:
+    websocket_api.async_register_command(hass, ws_get)
+    websocket_api.async_register_command(hass, ws_set_program)
+    websocket_api.async_register_command(hass, ws_set_room)
+    websocket_api.async_register_command(hass, ws_set_vacation)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "heizplan/get"})
+@callback
+def ws_get(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    coordinator = _coordinator(hass)
+    if coordinator is None:
+        connection.send_error(msg["id"], "not_loaded", "Heizplan ist nicht geladen")
+        return
+    connection.send_result(msg["id"], coordinator.as_dict())
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "heizplan/set_program",
+        vol.Required("room_id"): str,
+        vol.Required("program"): dict,
+    }
+)
+@websocket_api.async_response
+async def ws_set_program(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    coordinator = _coordinator(hass)
+    if coordinator is None or msg["room_id"] not in coordinator.rooms:
+        connection.send_error(msg["id"], "not_found", "Raum nicht gefunden")
+        return
+    try:
+        await coordinator.async_set_program(msg["room_id"], msg["program"])
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid_program", str(err))
+        return
+    connection.send_result(msg["id"], coordinator.as_dict())
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "heizplan/set_room",
+        vol.Required("room_id"): str,
+        vol.Optional("temps"): {vol.In(STAGES): vol.All(vol.Coerce(float), vol.Range(min=5, max=30))},
+        vol.Optional("lead"): vol.All(vol.Coerce(int), vol.Range(min=0, max=180)),
+        vol.Optional("active"): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_set_room(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    coordinator = _coordinator(hass)
+    if coordinator is None or msg["room_id"] not in coordinator.rooms:
+        connection.send_error(msg["id"], "not_found", "Raum nicht gefunden")
+        return
+    rid = msg["room_id"]
+    for stage, value in msg.get("temps", {}).items():
+        await coordinator.async_set_temp(rid, stage, value)
+    if "lead" in msg:
+        await coordinator.async_set_lead(rid, msg["lead"])
+    if "active" in msg:
+        await coordinator.async_set_active(rid, msg["active"])
+    connection.send_result(msg["id"], coordinator.as_dict())
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "heizplan/set_vacation",
+        vol.Required("active"): bool,
+        vol.Optional("until"): vol.Any(None, str),
+    }
+)
+@websocket_api.async_response
+async def ws_set_vacation(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    coordinator = _coordinator(hass)
+    if coordinator is None:
+        connection.send_error(msg["id"], "not_loaded", "Heizplan ist nicht geladen")
+        return
+    until = None
+    if msg.get("until"):
+        try:
+            until = date.fromisoformat(msg["until"])
+        except ValueError:
+            connection.send_error(msg["id"], "invalid_date", "Ungültiges Datum")
+            return
+    await coordinator.async_set_vacation(msg["active"], until)
+    connection.send_result(msg["id"], coordinator.as_dict())

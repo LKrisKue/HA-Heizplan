@@ -1,0 +1,158 @@
+"""Config-Flow: Hauptkonfiguration, Optionen und Räume als Unterelemente."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import voluptuous as vol
+
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    ConfigSubentryFlow,
+    OptionsFlow,
+    SubentryFlowResult,
+)
+from homeassistant.core import callback
+from homeassistant.helpers import selector
+from homeassistant.util import slugify
+
+from .const import (
+    CONF_AWAY_DELAY,
+    CONF_CLIMATE,
+    CONF_CLOSE_DELAY,
+    CONF_HOLIDAY_ENTITY,
+    CONF_NAME,
+    CONF_OPEN_DELAY,
+    CONF_PRESENCE,
+    CONF_SLUG,
+    CONF_WINDOWS,
+    DEFAULT_AWAY_DELAY,
+    DEFAULT_CLOSE_DELAY,
+    DEFAULT_OPEN_DELAY,
+    DOMAIN,
+    SUBENTRY_ROOM,
+)
+
+
+def _main_schema() -> vol.Schema:
+    return vol.Schema(
+        {
+            vol.Optional(CONF_HOLIDAY_ENTITY): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain=["calendar", "binary_sensor"])
+            ),
+            vol.Optional(CONF_PRESENCE): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain="person", multiple=True)
+            ),
+            vol.Required(CONF_AWAY_DELAY, default=DEFAULT_AWAY_DELAY): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=0, max=240, step=5, unit_of_measurement="min", mode="box"
+                )
+            ),
+            vol.Required(CONF_OPEN_DELAY, default=DEFAULT_OPEN_DELAY): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=0, max=900, step=5, unit_of_measurement="s", mode="box"
+                )
+            ),
+            vol.Required(CONF_CLOSE_DELAY, default=DEFAULT_CLOSE_DELAY): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=0, max=900, step=5, unit_of_measurement="s", mode="box"
+                )
+            ),
+        }
+    )
+
+
+class HeizplanConfigFlow(ConfigFlow, domain=DOMAIN):
+    VERSION = 1
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        await self.async_set_unique_id(DOMAIN)
+        self._abort_if_unique_id_configured()
+        if user_input is not None:
+            return self.async_create_entry(title="Heizplan", data=user_input)
+        return self.async_show_form(step_id="user", data_schema=_main_schema())
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
+        return HeizplanOptionsFlow()
+
+    @classmethod
+    @callback
+    def async_get_supported_subentry_types(
+        cls, config_entry: ConfigEntry
+    ) -> dict[str, type[ConfigSubentryFlow]]:
+        return {SUBENTRY_ROOM: RoomSubentryFlow}
+
+
+class HeizplanOptionsFlow(OptionsFlow):
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        if user_input is not None:
+            return self.async_create_entry(data=user_input)
+        current = {**self.config_entry.data, **self.config_entry.options}
+        return self.async_show_form(
+            step_id="init",
+            data_schema=self.add_suggested_values_to_schema(_main_schema(), current),
+        )
+
+
+def _room_schema() -> vol.Schema:
+    return vol.Schema(
+        {
+            vol.Required(CONF_NAME): selector.TextSelector(),
+            vol.Optional(CONF_SLUG): selector.TextSelector(),
+            vol.Required(CONF_CLIMATE): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain="climate")
+            ),
+            vol.Optional(CONF_WINDOWS): selector.EntitySelector(
+                selector.EntitySelectorConfig(
+                    domain="binary_sensor", device_class=["window", "door", "opening"], multiple=True
+                )
+            ),
+        }
+    )
+
+
+class RoomSubentryFlow(ConfigSubentryFlow):
+    """Einen Raum anlegen oder ändern."""
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            slug = slugify(user_input.get(CONF_SLUG) or user_input[CONF_NAME])
+            if not slug:
+                errors[CONF_SLUG] = "invalid_slug"
+            elif any(
+                s.data.get(CONF_SLUG) == slug for s in self._get_entry().subentries.values()
+            ):
+                errors[CONF_SLUG] = "slug_exists"
+            else:
+                data = {**user_input, CONF_SLUG: slug}
+                return self.async_create_entry(title=user_input[CONF_NAME], data=data)
+        return self.async_show_form(
+            step_id="user",
+            data_schema=self.add_suggested_values_to_schema(_room_schema(), user_input or {}),
+            errors=errors,
+        )
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        subentry = self._get_reconfigure_subentry()
+        if user_input is not None:
+            slug = subentry.data.get(CONF_SLUG) or slugify(user_input[CONF_NAME])
+            return self.async_update_and_abort(
+                self._get_entry(),
+                subentry,
+                title=user_input[CONF_NAME],
+                data={**user_input, CONF_SLUG: slug},
+            )
+        schema = _room_schema()
+        # Die Kennung (Entity-ID-Teil) bleibt nach dem Anlegen fest
+        schema = vol.Schema({k: v for k, v in schema.schema.items() if k != CONF_SLUG})
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=self.add_suggested_values_to_schema(schema, dict(subentry.data)),
+        )
