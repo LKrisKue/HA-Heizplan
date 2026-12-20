@@ -4,7 +4,7 @@ Wochenpläne mit drei Stufen (**Komfort**, **Eco**, **Nacht**) pro Raum für Hei
 Feiertage gelten wie Sonntag. Enthalten sind außerdem Absenkung bei Abwesenheit, ein Urlaubsmodus,
 die Fensterpause und eine Wochenkarte zum Bearbeiten direkt im Dashboard.
 
-> **Status: 0.2.5, bisher nur mit Unit-Tests geprüft, noch nicht gegen ein echtes Home Assistant
+> **Status: 0.3.0, bisher nur mit Unit-Tests geprüft, noch nicht gegen ein echtes Home Assistant
 > gelaufen.** Zuerst einen Raum anbinden, beobachten, dann die anderen.
 
 ## Funktionen
@@ -29,6 +29,14 @@ die Fensterpause und eine Wochenkarte zum Bearbeiten direkt im Dashboard.
   des Thermostats automatisch gefunden. Ist die Fernmessung an und der Offset nicht 0, warnt die Karte.
 - **Problem-Melder** pro Raum: `binary_sensor.heating_schedule_<kennung>_problem` geht an, wenn das Thermostat oder der
   Raumfühler 10 Minuten keinen Wert liefert. Gut als Auslöser für eine Benachrichtigung.
+- **Lüften-Hinweise** pro Raum (in den Heizplan-Optionen einstellbar):
+  - *Fenster zu lange offen*: ein Fenster ist 15 min offen und draußen ist es unter 10 °C
+    (Außenfühler optional) → `binary_sensor.heating_schedule_<kennung>_window_alert`.
+  - *Lüften*: Luftfeuchte des Raumfühlers 10 min über 65 % → `binary_sensor.heating_schedule_<kennung>_ventilate`.
+    Ein neuer Hinweis kommt erst, wenn die Feuchte zwischendurch unter 63 % war.
+  - Mit einem Benachrichtigungs-Skript (z. B. `script.notify_people_home`) wird einmal pro Ereignis benachrichtigt,
+    das Skript bekommt `title`, `message`, `tag` und `url` (`/lovelace/{room}` → Raumansicht). In der Ruhezeit
+    (Standard 22–7 Uhr) wird nichts gesendet; ist der Hinweis am Ende der Ruhezeit noch aktiv, kommt er dann.
 - **Nach Fensterpause und Geräteausfall** wird der Planwert einmal neu geschrieben.
 - **Respektiert Handeingriffe**: Die Solltemperatur wird nur geschrieben, wenn sich der Planwert ändert.
   Wer am Thermostat dreht, behält die Einstellung bis zum nächsten Planwechsel.
@@ -80,6 +88,8 @@ Pro Raum (Entity-ID-Muster `<domain>.heating_schedule_<kennung>_<schlüssel>`):
 | `target` | sensor | Solltemperatur laut Plan |
 | `next_change` | sensor | Zeitpunkt des nächsten Wechsels |
 | `problem` | binary_sensor | Thermostat oder Raumfühler seit 10 min ohne Wert |
+| `window_alert` | binary_sensor | Fenster zu lange offen (bei Kälte) |
+| `ventilate` | binary_sensor | Luftfeuchte zu hoch – lüften |
 | `plan_active` | switch | Plan für diesen Raum an/aus (aus = es wird nichts geschrieben) |
 | `temp_comfort`, `temp_eco`, `temp_night` | number | Temperaturen der Stufen |
 | `lead` | number | Vorheizen in Minuten |

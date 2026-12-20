@@ -10,7 +10,16 @@
           "presence_entities": "People for \"everyone away\"",
           "away_delay": "Delay for \"everyone away\" (minutes)",
           "window_open_delay": "Window open until pause (seconds, default for new rooms)",
-          "window_close_delay": "Window closed until resume (seconds, default for new rooms)"
+          "window_close_delay": "Window closed until resume (seconds, default for new rooms)",
+          "notify_script": "Notification script",
+          "outdoor_temperature_entity": "Outdoor temperature sensor",
+          "window_alert_minutes": "Window open: remind after (minutes)",
+          "window_alert_below": "…only when outside below (°C)",
+          "humidity_threshold": "Humidity: remind above (%)",
+          "humidity_minutes": "…for at least (minutes)",
+          "quiet_start": "No notifications from",
+          "quiet_end": "No notifications until",
+          "notify_url": "Notification link"
         }
       }
     },
@@ -72,7 +81,16 @@
           "presence_entities": "People for \"everyone away\"",
           "away_delay": "Delay for \"everyone away\" (minutes)",
           "window_open_delay": "Window open until pause (seconds, default for new rooms)",
-          "window_close_delay": "Window closed until resume (seconds, default for new rooms)"
+          "window_close_delay": "Window closed until resume (seconds, default for new rooms)",
+          "notify_script": "Notification script",
+          "outdoor_temperature_entity": "Outdoor temperature sensor",
+          "window_alert_minutes": "Window open: remind after (minutes)",
+          "window_alert_below": "…only when outside below (°C)",
+          "humidity_threshold": "Humidity: remind above (%)",
+          "humidity_minutes": "…for at least (minutes)",
+          "quiet_start": "No notifications from",
+          "quiet_end": "No notifications until",
+          "notify_url": "Notification link"
         }
       }
     }
@@ -131,6 +149,12 @@
       },
       "problem": {
         "name": "Problem"
+      },
+      "window_alert": {
+        "name": "Window open too long"
+      },
+      "ventilate": {
+        "name": "Ventilate"
       }
     }
   },

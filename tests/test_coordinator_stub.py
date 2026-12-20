@@ -464,3 +464,113 @@ def test_room_order_is_stored_and_applied(env):
     assert c._serialize()["room_order"] == ["r2", "r1", "r3"]
     run(c.async_set_room_order(["xx", "r3"]))  # Unbekannte ignorieren
     assert [r["id"] for r in c.as_dict()["rooms"]][0] == "r3"
+
+
+def _notifies(hass):
+    return [c[2] for c in hass.services.calls if c[:2] == ("script", "turn_on")]
+
+
+def _vent_env(env, **extra):
+    clock, hass, c = env
+    c.entry.data.update(
+        {
+            "notify_script": "script.notify_people_home",
+            "outdoor_temperature_entity": "sensor.draussen",
+            **extra,
+        }
+    )
+    sub = c.entry.subentries["r1"]
+    sub.data = {**sub.data, "humidity_entity": "sensor.bad_feuchte"}
+    hass.states.d["sensor.draussen"] = FakeState("4.6")
+    hass.states.d["sensor.bad_feuchte"] = FakeState("55")
+    clock["now"] = datetime(2026, 6, 15, 12, 0, tzinfo=TZ)
+    return clock, hass, c
+
+
+def test_window_open_too_long_notifies_once(env):
+    clock, hass, c = _vent_env(env)
+    run(c.async_start())
+    hass.states.d["binary_sensor.bad_fenster"] = FakeState("on")
+    run(c._async_evaluate())
+    clock["now"] += timedelta(minutes=14)
+    run(c._async_evaluate())
+    assert not c.rooms["r1"].window_alert and _notifies(hass) == []
+    clock["now"] += timedelta(minutes=1)
+    run(c._async_evaluate())
+    assert c.rooms["r1"].window_alert
+    n = _notifies(hass)
+    assert len(n) == 1
+    v = n[0]["variables"]
+    assert v["title"] == "Bad: Fenster offen"
+    assert v["message"] == "binary_sensor.bad_fenster ist seit 15 Minuten offen, draußen sind es 5 °C."
+    assert v["tag"] == "window_bathroom" and v["url"] == "/lovelace/bathroom"
+    clock["now"] += timedelta(minutes=5)
+    run(c._async_evaluate())
+    assert len(_notifies(hass)) == 1  # nicht wiederholen
+    hass.states.d["binary_sensor.bad_fenster"] = FakeState("off")
+    run(c._async_evaluate())
+    assert not c.rooms["r1"].window_alert
+
+
+def test_window_alert_not_when_warm_outside(env):
+    clock, hass, c = _vent_env(env)
+    hass.states.d["sensor.draussen"] = FakeState("14")
+    run(c.async_start())
+    hass.states.d["binary_sensor.bad_fenster"] = FakeState("on")
+    run(c._async_evaluate())
+    clock["now"] += timedelta(minutes=20)
+    run(c._async_evaluate())
+    assert not c.rooms["r1"].window_alert and _notifies(hass) == []
+
+
+def test_quiet_hours_delay_notification_until_morning(env):
+    clock, hass, c = _vent_env(env)
+    clock["now"] = datetime(2026, 6, 15, 23, 0, tzinfo=TZ)
+    run(c.async_start())
+    hass.states.d["binary_sensor.bad_fenster"] = FakeState("on")
+    run(c._async_evaluate())
+    clock["now"] += timedelta(minutes=20)
+    run(c._async_evaluate())
+    assert c.rooms["r1"].window_alert and _notifies(hass) == []  # Sensor ja, Nachricht nein
+    clock["now"] = datetime(2026, 6, 16, 7, 0, tzinfo=TZ)
+    run(c._async_evaluate())
+    assert len(_notifies(hass)) == 1
+
+
+def test_humidity_alert_with_hysteresis(env):
+    clock, hass, c = _vent_env(env)
+    run(c.async_start())
+    hass.states.d["sensor.bad_feuchte"] = FakeState("66")
+    run(c._async_evaluate())
+    clock["now"] += timedelta(minutes=10)
+    run(c._async_evaluate())
+    assert c.rooms["r1"].humidity_alert
+    n = _notifies(hass)
+    assert n[-1]["variables"]["title"] == "Bad lüften"
+    assert n[-1]["variables"]["message"] == "Luftfeuchte 66 % – bitte kurz stoßlüften."
+    # kurz unter 65, aber nicht unter 63: kein neuer Hinweis beim nächsten Überschreiten
+    hass.states.d["sensor.bad_feuchte"] = FakeState("64")
+    run(c._async_evaluate())
+    hass.states.d["sensor.bad_feuchte"] = FakeState("66")
+    run(c._async_evaluate())
+    clock["now"] += timedelta(minutes=10)
+    run(c._async_evaluate())
+    assert len(_notifies(hass)) == 1
+    # deutlich gesunken, dann wieder hoch: neuer Hinweis
+    hass.states.d["sensor.bad_feuchte"] = FakeState("60")
+    run(c._async_evaluate())
+    hass.states.d["sensor.bad_feuchte"] = FakeState("70")
+    run(c._async_evaluate())
+    clock["now"] += timedelta(minutes=10)
+    run(c._async_evaluate())
+    assert len(_notifies(hass)) == 2
+
+
+def test_no_script_means_sensor_only(env):
+    clock, hass, c = _vent_env(env, notify_script=None)
+    run(c.async_start())
+    hass.states.d["binary_sensor.bad_fenster"] = FakeState("on")
+    run(c._async_evaluate())
+    clock["now"] += timedelta(minutes=16)
+    run(c._async_evaluate())
+    assert c.rooms["r1"].window_alert and _notifies(hass) == []

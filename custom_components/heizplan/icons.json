@@ -62,6 +62,18 @@
         "state": {
           "off": "mdi:home-account"
         }
+      },
+      "window_alert": {
+        "default": "mdi:window-open-variant",
+        "state": {
+          "off": "mdi:window-closed-variant"
+        }
+      },
+      "ventilate": {
+        "default": "mdi:weather-windy",
+        "state": {
+          "off": "mdi:water-percent"
+        }
       }
     }
   },

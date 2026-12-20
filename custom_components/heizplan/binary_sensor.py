@@ -22,7 +22,14 @@ async def async_setup_entry(
     for subentry_id in entry.subentries:
         room = coordinator.rooms.get(subentry_id)
         if room is not None:
-            async_add_entities([RoomProblem(coordinator, room)], config_subentry_id=subentry_id)
+            async_add_entities(
+                [
+                    RoomProblem(coordinator, room),
+                    RoomAlert(coordinator, room, "window_alert"),
+                    RoomAlert(coordinator, room, "ventilate"),
+                ],
+                config_subentry_id=subentry_id,
+            )
 
 
 class HolidayToday(HeizplanEntity, BinarySensorEntity):
@@ -66,3 +73,22 @@ class RoomProblem(HeizplanEntity, BinarySensorEntity):
             "problems": list(room.problems),
             "since": room.problem_since.isoformat() if room.problem_since else None,
         }
+
+
+class RoomAlert(HeizplanEntity, BinarySensorEntity):
+    """Fenster zu lange offen (bei Kälte) bzw. Luftfeuchte zu hoch – lüften."""
+
+    def __init__(self, coordinator, room, key: str) -> None:
+        super().__init__(coordinator, "binary_sensor", key, room)
+        self._key = key
+
+    @property
+    def is_on(self) -> bool:
+        return self.room.window_alert if self._key == "window_alert" else self.room.humidity_alert
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        room = self.room
+        if self._key == "window_alert":
+            return {"open_since": room.open_any_since.isoformat() if room.open_any_since else None}
+        return {"humidity": room.current_humidity, "threshold": self.coordinator.humidity_threshold}

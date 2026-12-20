@@ -10,13 +10,25 @@
           "presence_entities": "Personen für „alle weg“",
           "away_delay": "Verzögerung „alle weg“ (Minuten)",
           "window_open_delay": "Fenster offen bis Pause (Sekunden, Standard für neue Räume)",
-          "window_close_delay": "Fenster zu bis Wiederaufnahme (Sekunden, Standard für neue Räume)"
+          "window_close_delay": "Fenster zu bis Wiederaufnahme (Sekunden, Standard für neue Räume)",
+          "notify_script": "Benachrichtigungs-Skript",
+          "outdoor_temperature_entity": "Außentemperatur-Fühler",
+          "window_alert_minutes": "Fenster offen: erinnern nach (Minuten)",
+          "window_alert_below": "…nur wenn draußen unter (°C)",
+          "humidity_threshold": "Luftfeuchte: erinnern über (%)",
+          "humidity_minutes": "…für mindestens (Minuten)",
+          "quiet_start": "Keine Benachrichtigungen ab",
+          "quiet_end": "Keine Benachrichtigungen bis",
+          "notify_url": "Link der Benachrichtigung"
         },
         "data_description": {
           "holiday_entity": "Ein Kalender mit ganztägigen Feiertagen (z. B. calendar.feiertage). Feiertage gelten wie Sonntag.",
           "presence_entities": "Sind alle diese Personen nicht zu Hause, wird auf höchstens Eco abgesenkt.",
           "school_holiday_entity": "Optional, z. B. calendar.schulferien. Räume mit der Option „In den Schulferien Wochenendplan“ heizen an Ferientagen (Mo–Fr) nach dem Samstagsplan.",
-          "window_open_delay": "Pro Raum änderbar in der Karte (Einstellungen → Fensterpause) oder über die Zahl-Entitäten des Raums."
+          "window_open_delay": "Pro Raum änderbar in der Karte (Einstellungen → Fensterpause) oder über die Zahl-Entitäten des Raums.",
+          "notify_script": "Optional, z. B. script.notify_people_home. Bekommt title, message, tag und url. Leer = nur Sensoren und Karte.",
+          "outdoor_temperature_entity": "Optional, z. B. sensor.eve_weather_temperature. Leer = Erinnerung unabhängig von der Außentemperatur.",
+          "notify_url": "{room} wird durch die Kennung des Raums ersetzt, z. B. /lovelace/{room} → /lovelace/bedroom."
         }
       }
     },
@@ -92,11 +104,23 @@
           "presence_entities": "Personen für „alle weg“",
           "away_delay": "Verzögerung „alle weg“ (Minuten)",
           "window_open_delay": "Fenster offen bis Pause (Sekunden, Standard für neue Räume)",
-          "window_close_delay": "Fenster zu bis Wiederaufnahme (Sekunden, Standard für neue Räume)"
+          "window_close_delay": "Fenster zu bis Wiederaufnahme (Sekunden, Standard für neue Räume)",
+          "notify_script": "Benachrichtigungs-Skript",
+          "outdoor_temperature_entity": "Außentemperatur-Fühler",
+          "window_alert_minutes": "Fenster offen: erinnern nach (Minuten)",
+          "window_alert_below": "…nur wenn draußen unter (°C)",
+          "humidity_threshold": "Luftfeuchte: erinnern über (%)",
+          "humidity_minutes": "…für mindestens (Minuten)",
+          "quiet_start": "Keine Benachrichtigungen ab",
+          "quiet_end": "Keine Benachrichtigungen bis",
+          "notify_url": "Link der Benachrichtigung"
         },
         "data_description": {
           "school_holiday_entity": "Optional, z. B. calendar.schulferien. Räume mit der Option „In den Schulferien Wochenendplan“ heizen an Ferientagen (Mo–Fr) nach dem Samstagsplan.",
-          "window_open_delay": "Pro Raum änderbar in der Karte (Einstellungen → Fensterpause) oder über die Zahl-Entitäten des Raums."
+          "window_open_delay": "Pro Raum änderbar in der Karte (Einstellungen → Fensterpause) oder über die Zahl-Entitäten des Raums.",
+          "notify_script": "Optional, z. B. script.notify_people_home. Bekommt title, message, tag und url. Leer = nur Sensoren und Karte.",
+          "outdoor_temperature_entity": "Optional, z. B. sensor.eve_weather_temperature. Leer = Erinnerung unabhängig von der Außentemperatur.",
+          "notify_url": "{room} wird durch die Kennung des Raums ersetzt, z. B. /lovelace/{room} → /lovelace/bedroom."
         }
       }
     }
@@ -156,6 +180,12 @@
       },
       "problem": {
         "name": "Problem"
+      },
+      "window_alert": {
+        "name": "Fenster zu lange offen"
+      },
+      "ventilate": {
+        "name": "Lüften"
       }
     }
   },

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 import json
 import logging
 from typing import Any
@@ -20,21 +20,38 @@ from .const import (
     CONF_CLIMATE,
     CONF_CLOSE_DELAY,
     CONF_HOLIDAY_ENTITY,
+    CONF_HUMIDITY_MINUTES,
     CONF_HUMIDITY_SENSOR,
+    CONF_HUMIDITY_THRESHOLD,
     CONF_NAME,
+    CONF_NOTIFY_SCRIPT,
+    CONF_NOTIFY_URL,
+    CONF_OUTDOOR_SENSOR,
+    CONF_QUIET_END,
+    CONF_QUIET_START,
     CONF_OFFSET_ENTITY,
     CONF_OPEN_DELAY,
     CONF_PRESENCE,
     CONF_SCHOOL_ENTITY,
     CONF_SCHOOL_WEEKEND,
     CONF_TEMP_SENSOR,
+    CONF_WINDOW_ALERT_BELOW,
+    CONF_WINDOW_ALERT_MINUTES,
     CONF_WINDOWS,
     DEFAULT_AWAY_DELAY,
     DEFAULT_CLOSE_DELAY,
+    DEFAULT_HUMIDITY_MINUTES,
+    DEFAULT_HUMIDITY_THRESHOLD,
     DEFAULT_LEAD,
+    DEFAULT_NOTIFY_URL,
     DEFAULT_OPEN_DELAY,
+    DEFAULT_QUIET_END,
+    DEFAULT_QUIET_START,
+    DEFAULT_WINDOW_ALERT_BELOW,
+    DEFAULT_WINDOW_ALERT_MINUTES,
     DOMAIN,
     HOLIDAY_REFRESH_SECONDS,
+    HUMIDITY_HYSTERESIS,
     PROBLEM_DELAY_SECONDS,
     STORAGE_VERSION,
     TICK_SECONDS,
@@ -101,6 +118,13 @@ class RoomRuntime:
     problem: bool = False
     problems: tuple[str, ...] = ()
     last_written_at: datetime | None = None
+    # Lüften-Hinweise
+    open_any_since: datetime | None = None
+    humid_since: datetime | None = None
+    window_alert: bool = False
+    humidity_alert: bool = False
+    window_notified: bool = False
+    humidity_notified: bool = False
 
 
 class HeizplanCoordinator:
@@ -133,7 +157,9 @@ class HeizplanCoordinator:
 
     @property
     def _conf(self) -> dict[str, Any]:
-        return {**self.entry.data, **self.entry.options}
+        # Sobald die Optionen einmal gespeichert wurden, gelten sie vollständig
+        # (so lassen sich auch Felder leeren, die bei der Einrichtung gesetzt wurden).
+        return dict(self.entry.options) if self.entry.options else dict(self.entry.data)
 
     @property
     def holiday_entity(self) -> str | None:
@@ -158,6 +184,44 @@ class HeizplanCoordinator:
     @property
     def close_delay(self) -> int:
         return int(self._conf.get(CONF_CLOSE_DELAY, DEFAULT_CLOSE_DELAY))
+
+    @property
+    def notify_script(self) -> str | None:
+        return self._conf.get(CONF_NOTIFY_SCRIPT) or None
+
+    @property
+    def outdoor_sensor(self) -> str | None:
+        return self._conf.get(CONF_OUTDOOR_SENSOR) or None
+
+    @property
+    def window_alert_minutes(self) -> int:
+        return int(self._conf.get(CONF_WINDOW_ALERT_MINUTES, DEFAULT_WINDOW_ALERT_MINUTES))
+
+    @property
+    def window_alert_below(self) -> float:
+        return float(self._conf.get(CONF_WINDOW_ALERT_BELOW, DEFAULT_WINDOW_ALERT_BELOW))
+
+    @property
+    def humidity_threshold(self) -> float:
+        return float(self._conf.get(CONF_HUMIDITY_THRESHOLD, DEFAULT_HUMIDITY_THRESHOLD))
+
+    @property
+    def humidity_minutes(self) -> int:
+        return int(self._conf.get(CONF_HUMIDITY_MINUTES, DEFAULT_HUMIDITY_MINUTES))
+
+    def _quiet(self, now: datetime) -> bool:
+        """Ruhezeit (Standard 22–7 Uhr): keine Benachrichtigungen."""
+        try:
+            start = time.fromisoformat(str(self._conf.get(CONF_QUIET_START, DEFAULT_QUIET_START)))
+            end = time.fromisoformat(str(self._conf.get(CONF_QUIET_END, DEFAULT_QUIET_END)))
+        except ValueError:
+            return False
+        t = now.time()
+        if start == end:
+            return False
+        if start < end:
+            return start <= t < end
+        return t >= start or t < end
 
     # ------------------------------------------------------------------ Listener
 
@@ -231,6 +295,8 @@ class HeizplanCoordinator:
                 if e
             )
         watched.update(self.presence_entities)
+        if self.outdoor_sensor:
+            watched.add(self.outdoor_sensor)
         if self.holiday_entity:
             watched.add(self.holiday_entity)
         if watched:
@@ -444,6 +510,8 @@ class HeizplanCoordinator:
                     r.remote_measurement,
                     r.problem,
                     r.problems,
+                    r.window_alert,
+                    r.humidity_alert,
                     json.dumps(r.raw_program, sort_keys=True),
                 )
                 for r in self.ordered_rooms()
@@ -500,6 +568,72 @@ class HeizplanCoordinator:
             room.problems = ()
             room.problem = False
 
+    async def _async_check_ventilation(self, room: RoomRuntime, now: datetime) -> None:
+        """Fenster zu lange offen (bei Kälte) und Luftfeuchte zu hoch."""
+        # Fenster
+        open_now = [w for w in room.windows if self.hass.states.is_state(w, "on")]
+        if open_now:
+            if room.open_any_since is None:
+                room.open_any_since = now
+            outside = self._read_number(self.outdoor_sensor)
+            cold = self.outdoor_sensor is None or (outside is not None and outside < self.window_alert_below)
+            long_open = (now - room.open_any_since).total_seconds() >= self.window_alert_minutes * 60
+            room.window_alert = long_open and cold
+        else:
+            room.open_any_since = None
+            room.window_alert = False
+            room.window_notified = False
+        if room.window_alert and not room.window_notified and not self._quiet(now):
+            names = [self._name_of(w) for w in open_now]
+            outside = self._read_number(self.outdoor_sensor)
+            msg = f"{' und '.join(names)} {'ist' if len(names) == 1 else 'sind'} seit {self.window_alert_minutes} Minuten offen"
+            msg += f", draußen sind es {round(outside)} °C." if outside is not None else "."
+            if await self._async_notify(room, f"{room.name}: Fenster offen", msg, f"window_{room.slug}"):
+                room.window_notified = True
+
+        # Luftfeuchte
+        hum = room.current_humidity
+        threshold = self.humidity_threshold
+        if hum is not None and hum > threshold:
+            if room.humid_since is None:
+                room.humid_since = now
+            room.humidity_alert = (now - room.humid_since).total_seconds() >= self.humidity_minutes * 60
+        else:
+            room.humid_since = None
+            room.humidity_alert = False
+            if hum is None or hum < threshold - HUMIDITY_HYSTERESIS:
+                room.humidity_notified = False
+        if room.humidity_alert and not room.humidity_notified and not self._quiet(now):
+            msg = f"Luftfeuchte {round(hum)} % – bitte kurz stoßlüften."
+            if await self._async_notify(room, f"{room.name} lüften", msg, f"humidity_{room.slug}"):
+                room.humidity_notified = True
+
+    def _name_of(self, entity_id: str) -> str:
+        state = self.hass.states.get(entity_id)
+        name = getattr(state, "name", None) if state is not None else None
+        return str(name or entity_id)
+
+    async def _async_notify(self, room: RoomRuntime, title: str, message: str, tag: str) -> bool:
+        """Benachrichtigung über das eingestellte Skript. Ohne Skript: nur Sensor/Karte."""
+        script = self.notify_script
+        if not script:
+            return True  # nichts zu senden, Hinweis gilt als erledigt
+        url = str(self._conf.get(CONF_NOTIFY_URL, DEFAULT_NOTIFY_URL)).replace("{room}", room.slug)
+        try:
+            await self.hass.services.async_call(
+                "script",
+                "turn_on",
+                {
+                    "entity_id": script,
+                    "variables": {"title": title, "message": message, "tag": tag, "url": url},
+                },
+                blocking=False,
+            )
+        except Exception as err:  # noqa: BLE001
+            self._warn_once(f"notify:{script}", "Benachrichtigung über %s fehlgeschlagen: %s", script, err)
+            return False
+        return True
+
     async def _async_evaluate_room(self, room: RoomRuntime, now: datetime, force: bool) -> None:
         # Raumfühler und Geräte-Extras: nur Anzeige, die Regelung macht das Thermostat selbst
         room.current_temperature = self._read_number(room.temp_sensor)
@@ -514,6 +648,7 @@ class HeizplanCoordinator:
             room.last_applied = None
             room.retry_after = None
         self._check_problem(room, now)
+        await self._async_check_ventilation(room, now)
 
         # --- Fensterpause
         if room.windows and room.available:
@@ -725,6 +860,9 @@ class HeizplanCoordinator:
                     "remote_measurement": r.remote_measurement,
                     "problem": r.problem,
                     "problems": list(r.problems),
+                    "window_alert": r.window_alert,
+                    "humidity_alert": r.humidity_alert,
+                    "window_open_since": r.open_any_since.isoformat() if r.open_any_since else None,
                 }
                 for r in self.ordered_rooms()
             ],

@@ -9,7 +9,7 @@
  *   show_settings: true     # Bereich „Einstellungen“ anzeigen
  *   show_vacation: true     # Schalter „Urlaubsmodus“ anzeigen
  */
-const HP_VERSION = "0.2.5";
+const HP_VERSION = "0.3.0";
 const DAYS_ORDER = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 const DAY_LABEL = { mon: "Mo", tue: "Di", wed: "Mi", thu: "Do", fri: "Fr", sat: "Sa", sun: "So" };
 const DAY_LONG = { mon: "Montag", tue: "Dienstag", wed: "Mittwoch", thu: "Donnerstag", fri: "Freitag", sat: "Samstag", sun: "Sonntag" };
@@ -216,6 +216,8 @@ class HeizplanCard extends HTMLElement {
         (r) => `<button class="tab ${r.id === room.id ? "on" : ""}" data-room="${r.id}" role="tab" aria-selected="${r.id === room.id}">
           <span class="dot" style="background:${STAGE_COLOR[r.stage] || "var(--disabled-text-color)"}"></span>${esc(r.name)}
           ${has(r.current_temperature) ? `<span class="tt">${num(r.current_temperature)}°</span>` : ""}
+          ${r.window_alert ? `<ha-icon class="tabwarn" icon="mdi:window-open-variant"></ha-icon>` : ""}
+          ${r.humidity_alert ? `<ha-icon class="tabwarn" icon="mdi:weather-windy"></ha-icon>` : ""}
           ${r.problem ? `<ha-icon class="tabwarn" icon="mdi:alert"></ha-icon>` : ""}</button>`
       )
       .join("")}</div>`;
@@ -269,12 +271,20 @@ class HeizplanCard extends HTMLElement {
       const bad = room.remote_measurement && Number(room.offset) !== 0;
       items.push(`<span class="info ${bad ? "warn" : ""}"><ha-icon icon="mdi:plus-minus-variant"></ha-icon>Offset ${room.offset > 0 ? "+" : ""}${num(room.offset)} K</span>`);
     }
+    if (room.window_alert) items.push(`<span class="info warn"><ha-icon icon="mdi:window-open-variant"></ha-icon>Fenster ${this._since(room.window_open_since)} offen – bitte schließen</span>`);
+    if (room.humidity_alert) items.push(`<span class="info warn"><ha-icon icon="mdi:weather-windy"></ha-icon>Luftfeuchte hoch – bitte lüften</span>`);
     if (room.school_weekend) items.push(`<span class="info"><ha-icon icon="mdi:school-outline"></ha-icon>Ferien = Wochenende</span>`);
     if (room.problem) {
       const txt = (room.problems || []).map((p) => PROBLEM_LABEL[p] || p).join(", ");
       items.push(`<span class="info warn"><ha-icon icon="mdi:alert"></ha-icon>${esc(txt)}</span>`);
     }
     return items.length ? `<div class="inforow">${items.join("")}</div>` : "";
+  }
+
+  _since(iso) {
+    if (!iso) return "";
+    const min = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+    return min < 60 ? `seit ${min} min` : `seit ${Math.floor(min / 60)} h ${min % 60} min`;
   }
 
   _todayKey() {

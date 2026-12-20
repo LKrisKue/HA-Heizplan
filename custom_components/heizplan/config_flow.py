@@ -23,6 +23,15 @@ from .const import (
     CONF_CLIMATE,
     CONF_CLOSE_DELAY,
     CONF_HOLIDAY_ENTITY,
+    CONF_HUMIDITY_MINUTES,
+    CONF_HUMIDITY_THRESHOLD,
+    CONF_NOTIFY_SCRIPT,
+    CONF_NOTIFY_URL,
+    CONF_OUTDOOR_SENSOR,
+    CONF_QUIET_END,
+    CONF_QUIET_START,
+    CONF_WINDOW_ALERT_BELOW,
+    CONF_WINDOW_ALERT_MINUTES,
     CONF_NAME,
     CONF_OFFSET_ENTITY,
     CONF_OPEN_DELAY,
@@ -35,7 +44,14 @@ from .const import (
     CONF_WINDOWS,
     DEFAULT_AWAY_DELAY,
     DEFAULT_CLOSE_DELAY,
+    DEFAULT_HUMIDITY_MINUTES,
+    DEFAULT_HUMIDITY_THRESHOLD,
+    DEFAULT_NOTIFY_URL,
     DEFAULT_OPEN_DELAY,
+    DEFAULT_QUIET_END,
+    DEFAULT_QUIET_START,
+    DEFAULT_WINDOW_ALERT_BELOW,
+    DEFAULT_WINDOW_ALERT_MINUTES,
     DOMAIN,
     SUBENTRY_ROOM,
 )
@@ -68,6 +84,36 @@ def _main_schema() -> vol.Schema:
                     min=0, max=900, step=5, unit_of_measurement="s", mode="box"
                 )
             ),
+            # Lüften-Hinweise
+            vol.Optional(CONF_NOTIFY_SCRIPT): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain="script")
+            ),
+            vol.Optional(CONF_OUTDOOR_SENSOR): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain="sensor", device_class="temperature")
+            ),
+            vol.Required(
+                CONF_WINDOW_ALERT_MINUTES, default=DEFAULT_WINDOW_ALERT_MINUTES
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(min=1, max=180, step=1, unit_of_measurement="min", mode="box")
+            ),
+            vol.Required(
+                CONF_WINDOW_ALERT_BELOW, default=DEFAULT_WINDOW_ALERT_BELOW
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(min=-20, max=30, step=0.5, unit_of_measurement="°C", mode="box")
+            ),
+            vol.Required(
+                CONF_HUMIDITY_THRESHOLD, default=DEFAULT_HUMIDITY_THRESHOLD
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(min=40, max=95, step=1, unit_of_measurement="%", mode="box")
+            ),
+            vol.Required(
+                CONF_HUMIDITY_MINUTES, default=DEFAULT_HUMIDITY_MINUTES
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(min=1, max=120, step=1, unit_of_measurement="min", mode="box")
+            ),
+            vol.Required(CONF_QUIET_START, default=DEFAULT_QUIET_START): selector.TimeSelector(),
+            vol.Required(CONF_QUIET_END, default=DEFAULT_QUIET_END): selector.TimeSelector(),
+            vol.Required(CONF_NOTIFY_URL, default=DEFAULT_NOTIFY_URL): selector.TextSelector(),
         }
     )
 
@@ -99,7 +145,7 @@ class HeizplanOptionsFlow(OptionsFlow):
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
             return self.async_create_entry(data=user_input)
-        current = {**self.config_entry.data, **self.config_entry.options}
+        current = dict(self.config_entry.options or self.config_entry.data)
         return self.async_show_form(
             step_id="init",
             data_schema=self.add_suggested_values_to_schema(_main_schema(), current),

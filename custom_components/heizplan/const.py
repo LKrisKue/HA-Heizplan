@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "heizplan"
-VERSION = "0.2.5"
+VERSION = "0.3.0"
 
 STORAGE_VERSION = 1
 
@@ -22,6 +22,26 @@ CONF_CLOSE_DELAY = "window_close_delay"  # Sekunden
 DEFAULT_AWAY_DELAY = 30
 DEFAULT_OPEN_DELAY = 120
 DEFAULT_CLOSE_DELAY = 30
+
+# Lüften-Hinweise (ersetzen die Automationen „Lüften: …“)
+CONF_NOTIFY_SCRIPT = "notify_script"
+CONF_OUTDOOR_SENSOR = "outdoor_temperature_entity"
+CONF_WINDOW_ALERT_MINUTES = "window_alert_minutes"
+CONF_WINDOW_ALERT_BELOW = "window_alert_below"
+CONF_HUMIDITY_THRESHOLD = "humidity_threshold"
+CONF_HUMIDITY_MINUTES = "humidity_minutes"
+CONF_QUIET_START = "quiet_start"
+CONF_QUIET_END = "quiet_end"
+CONF_NOTIFY_URL = "notify_url"
+
+DEFAULT_WINDOW_ALERT_MINUTES = 15
+DEFAULT_WINDOW_ALERT_BELOW = 10.0
+DEFAULT_HUMIDITY_THRESHOLD = 65.0
+DEFAULT_HUMIDITY_MINUTES = 10
+DEFAULT_QUIET_START = "22:00:00"
+DEFAULT_QUIET_END = "07:00:00"
+DEFAULT_NOTIFY_URL = "/lovelace/{room}"
+HUMIDITY_HYSTERESIS = 2.0  # erst unter Schwelle − 2 % gilt ein neuer Hinweis
 
 # Konfiguration (Raum-Unterelement)
 SUBENTRY_ROOM = "room"
