@@ -38,15 +38,14 @@ Räume, Empfänger und Optionen werden dort eingerichtet, nicht mehr unter Gerä
 
 ### Umstieg von Heizplan (bis 0.3.x)
 
-1. Vorher eine Sicherung anlegen.
-2. Update im Marketplace, Home Assistant neu starten.
-3. **Integration hinzufügen → Heizung** → „Einrichtung von Heizplan übernehmen“.
-   Übernommen werden Räume, Wochenpläne, Temperaturen, Vorheizen, Fensterpause, Reihenfolge, Empfänger,
-   Einstellungen sowie der Zustand von Urlaub und Fensterpause. Die Entitäten werden an „Heizung“ umgehängt
-   und von `heating_schedule_*` zu `heating_manager_*` umbenannt; **Verlauf und Statistik bleiben erhalten**.
-   Der alte Heizplan-Eintrag wird danach entfernt.
-4. Verweise auf die alten Entity-IDs in eigenen Automationen oder Dashboards anpassen.
-5. Den Ordner `custom_components/heizplan` entfernen, falls er noch da ist, und neu starten.
+Der Marketplace lässt wegen der neuen Kennung kein Update zu, sondern nur Deinstallieren und neu
+Installieren – und **Deinstallieren löscht auch den Heizplan-Eintrag**. Damit ist eine automatische Übernahme
+über den Marketplace nicht möglich. Vorher die Einrichtung notieren (oder Diagnosedaten herunterladen) und sie
+danach im Menüpunkt „Heizung“ neu anlegen.
+
+Wer den Ordner `custom_components/heizplan` stattdessen von Hand entfernt und den Heizplan-Eintrag stehen lässt,
+bekommt beim Hinzufügen von „Heizung“ die Übernahme angeboten (Räume, Pläne, Temperaturen, Empfänger,
+Einstellungen; Entitäten werden zu `heating_manager_*` umbenannt, der Verlauf bleibt).
 
 ## Entitäten
 
