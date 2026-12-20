@@ -4,7 +4,7 @@ Wochenpläne mit drei Stufen (**Komfort**, **Eco**, **Nacht**) pro Raum für Hei
 Feiertage gelten wie Sonntag. Enthalten sind außerdem Absenkung bei Abwesenheit, ein Urlaubsmodus,
 die Fensterpause und eine Wochenkarte zum Bearbeiten direkt im Dashboard.
 
-> **Status: 0.1.0, bisher nur mit Unit-Tests geprüft, noch nicht gegen ein echtes Home Assistant
+> **Status: 0.1.1, bisher nur mit Unit-Tests geprüft, noch nicht gegen ein echtes Home Assistant
 > gelaufen.** Zuerst einen Raum anbinden, beobachten, dann die anderen.
 
 ## Funktionen
@@ -38,6 +38,8 @@ Alternativ den Ordner `custom_components/heizplan` nach `/config/custom_componen
    Feiertags-Kalender und Personen sind optional, Verzögerungen haben Standardwerte.
 2. Auf dem Eintrag **Raum hinzufügen**: Name, Kennung (englisch, bestimmt die Entity-IDs, z. B. `bedroom`),
    Thermostat (`climate.*`) und optional Fensterkontakte. Pro Raum ein Eintrag.
+   Optional außerdem ein Temperatur- und ein Feuchtefühler (z. B. der Raumthermostat): Sie werden nur
+   angezeigt (Karte, Attribute von `stage`), an der Regelung ändern sie nichts. Nachträglich über „Raum ändern“.
 3. Karte ins Dashboard: `type: custom:heizplan-card` (wird mit der Integration automatisch geladen,
    keine Ressource nötig). Optional: `title:` und `room:` (nur ein Raum).
 
@@ -63,7 +65,7 @@ Pro Raum (Entity-ID-Muster `<domain>.heizplan_<kennung>_<schlüssel>`):
 
 | Schlüssel | Typ | Bedeutung |
 |---|---|---|
-| `stage` | sensor | aktuelle Stufe (Attribute: Grund, Fensterpause, nächste Stufe) |
+| `stage` | sensor | aktuelle Stufe (Attribute: Grund, Fensterpause, nächste Stufe, Raumtemperatur und -feuchte) |
 | `target` | sensor | Solltemperatur laut Plan |
 | `next_change` | sensor | Zeitpunkt des nächsten Wechsels |
 | `plan_active` | switch | Plan für diesen Raum an/aus (aus = es wird nichts geschrieben) |

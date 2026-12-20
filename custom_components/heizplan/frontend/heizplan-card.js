@@ -6,7 +6,7 @@
  *   title: Heizplan
  *   room: Schlafzimmer      # Name oder ID; ohne Angabe: alle Räume mit Auswahl
  */
-const HP_VERSION = "0.1.0";
+const HP_VERSION = "0.1.1";
 const DAY_LABEL = { mon: "Mo", tue: "Di", wed: "Mi", thu: "Do", fri: "Fr", sat: "Sa", sun: "So" };
 const STAGE_LABEL = { comfort: "Komfort", eco: "Eco", night: "Nacht" };
 const STAGE_COLOR = {
@@ -152,6 +152,7 @@ class HeizplanCard extends HTMLElement {
         <div>
           <div><span class="dot" style="background:${STAGE_COLOR[room.stage] || "#999"}"></span><b>${STAGE_LABEL[room.stage] || "–"}</b>
             <span class="muted">· ${REASON_LABEL[room.reason] || ""}</span></div>
+          ${this._reading(room)}
           <div class="muted">${room.paused ? "Fenster offen – Heizung pausiert" : room.available ? "" : "Thermostat nicht erreichbar"}
           ${room.next_change ? `Nächster Wechsel: ${this._fmtNext(room.next_change)} → ${STAGE_LABEL[room.next_stage] || ""}` : ""}</div>
         </div>
@@ -189,6 +190,14 @@ class HeizplanCard extends HTMLElement {
       ${this._error ? `<div class="err">${esc(this._error)}</div>` : ""}
     </ha-card>`;
     this._bind();
+  }
+
+  _reading(room) {
+    const parts = [];
+    if (room.current_temperature !== null && room.current_temperature !== undefined) parts.push(`Raum ${fmtTemp(room.current_temperature)}`);
+    if (room.current_humidity !== null && room.current_humidity !== undefined)
+      parts.push(`${Number(room.current_humidity).toLocaleString("de-DE", { maximumFractionDigits: 0 })} % Feuchte`);
+    return parts.length ? `<div class="muted">${parts.join(" · ")}</div>` : "";
   }
 
   _fmtNext(iso) {

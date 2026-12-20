@@ -56,6 +56,10 @@ class StageSensor(HeizplanEntity, SensorEntity):
             "plan_active": room.active,
             "climate_entity": room.climate,
             "next_stage": room.next_stage,
+            "current_temperature": room.current_temperature,
+            "current_humidity": room.current_humidity,
+            "temperature_entity": room.temp_sensor,
+            "humidity_entity": room.humidity_sensor,
         }
 
 

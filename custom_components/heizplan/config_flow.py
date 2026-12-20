@@ -26,7 +26,9 @@ from .const import (
     CONF_NAME,
     CONF_OPEN_DELAY,
     CONF_PRESENCE,
+    CONF_HUMIDITY_SENSOR,
     CONF_SLUG,
+    CONF_TEMP_SENSOR,
     CONF_WINDOWS,
     DEFAULT_AWAY_DELAY,
     DEFAULT_CLOSE_DELAY,
@@ -111,6 +113,12 @@ def _room_schema() -> vol.Schema:
                     domain="binary_sensor", device_class=["window", "door", "opening"], multiple=True
                 )
             ),
+            vol.Optional(CONF_TEMP_SENSOR): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain="sensor", device_class="temperature")
+            ),
+            vol.Optional(CONF_HUMIDITY_SENSOR): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain="sensor", device_class="humidity")
+            ),
         }
     )
 
@@ -121,6 +129,7 @@ class RoomSubentryFlow(ConfigSubentryFlow):
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
+            user_input = {**user_input, CONF_NAME: user_input[CONF_NAME].strip()}
             slug = slugify(user_input.get(CONF_SLUG) or user_input[CONF_NAME])
             if not slug:
                 errors[CONF_SLUG] = "invalid_slug"
@@ -142,6 +151,7 @@ class RoomSubentryFlow(ConfigSubentryFlow):
     ) -> SubentryFlowResult:
         subentry = self._get_reconfigure_subentry()
         if user_input is not None:
+            user_input = {**user_input, CONF_NAME: user_input[CONF_NAME].strip()}
             slug = subentry.data.get(CONF_SLUG) or slugify(user_input[CONF_NAME])
             return self.async_update_and_abort(
                 self._get_entry(),

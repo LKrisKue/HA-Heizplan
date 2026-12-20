@@ -19,9 +19,11 @@ from .const import (
     CONF_CLIMATE,
     CONF_CLOSE_DELAY,
     CONF_HOLIDAY_ENTITY,
+    CONF_HUMIDITY_SENSOR,
     CONF_NAME,
     CONF_OPEN_DELAY,
     CONF_PRESENCE,
+    CONF_TEMP_SENSOR,
     CONF_WINDOWS,
     DEFAULT_AWAY_DELAY,
     DEFAULT_CLOSE_DELAY,
@@ -61,6 +63,8 @@ class RoomRuntime:
     slug: str
     climate: str
     windows: list[str]
+    temp_sensor: str | None
+    humidity_sensor: str | None
     # gespeichert
     raw_program: dict[str, Any]
     program: Program
@@ -75,6 +79,8 @@ class RoomRuntime:
     next_stage: str | None = None
     available: bool = True
     retry_after: datetime | None = None
+    current_temperature: float | None = None
+    current_humidity: float | None = None
 
 
 class HeizplanCoordinator:
@@ -168,10 +174,12 @@ class HeizplanCoordinator:
             temps = {s: float(saved.get("temps", {}).get(s, DEFAULT_TEMPS[s])) for s in STAGES}
             room = RoomRuntime(
                 room_id=subentry_id,
-                name=data[CONF_NAME],
+                name=str(data[CONF_NAME]).strip(),
                 slug=data.get("slug") or subentry_id,
                 climate=data[CONF_CLIMATE],
                 windows=list(data.get(CONF_WINDOWS) or []),
+                temp_sensor=data.get(CONF_TEMP_SENSOR) or None,
+                humidity_sensor=data.get(CONF_HUMIDITY_SENSOR) or None,
                 raw_program=raw,
                 program=program,
                 temps=temps,
@@ -185,6 +193,7 @@ class HeizplanCoordinator:
         watched = {r.climate for r in self.rooms.values()}
         for r in self.rooms.values():
             watched.update(r.windows)
+            watched.update(e for e in (r.temp_sensor, r.humidity_sensor) if e)
         watched.update(self.presence_entities)
         if self.holiday_entity:
             watched.add(self.holiday_entity)
@@ -268,6 +277,10 @@ class HeizplanCoordinator:
                 if not self._holiday_warned:
                     _LOGGER.warning("Feiertage aus %s nicht abrufbar: %s", entity, err)
                     self._holiday_warned = True
+                # Nicht eine Stunde warten (z. B. Kalender beim Start noch nicht geladen)
+                self._holiday_refreshed = now - timedelta(
+                    seconds=HOLIDAY_REFRESH_SECONDS - RETRY_SECONDS
+                )
                 return
             self._holiday_warned = False
             found: set[date] = set()
@@ -346,6 +359,8 @@ class HeizplanCoordinator:
                     r.active,
                     tuple(r.temps.items()),
                     r.lead,
+                    r.current_temperature,
+                    r.current_humidity,
                 )
                 for r in self.rooms.values()
             ),
@@ -354,7 +369,22 @@ class HeizplanCoordinator:
             self._snapshot = snapshot
             self._notify()
 
+    def _read_number(self, entity_id: str | None) -> float | None:
+        if not entity_id:
+            return None
+        state = self.hass.states.get(entity_id)
+        if state is None:
+            return None
+        try:
+            return float(state.state)
+        except (TypeError, ValueError):
+            return None  # unknown / unavailable
+
     async def _async_evaluate_room(self, room: RoomRuntime, now: datetime, force: bool) -> None:
+        # Raumfühler: nur Anzeige, die Regelung macht das Thermostat selbst
+        room.current_temperature = self._read_number(room.temp_sensor)
+        room.current_humidity = self._read_number(room.humidity_sensor)
+
         climate_state = self.hass.states.get(room.climate)
         room.available = climate_state is not None and climate_state.state not in (
             "unavailable",
@@ -501,6 +531,8 @@ class HeizplanCoordinator:
                     "reason": r.decision.reason if r.decision else None,
                     "next_change": r.next_change_at.isoformat() if r.next_change_at else None,
                     "next_stage": r.next_stage,
+                    "current_temperature": r.current_temperature,
+                    "current_humidity": r.current_humidity,
                 }
                 for r in self.rooms.values()
             ],

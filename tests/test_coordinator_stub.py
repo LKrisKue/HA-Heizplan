@@ -268,3 +268,46 @@ def test_persistence_keeps_pause_flag(env):
     c.rooms["r1"].window.paused = True
     saved = c._serialize()
     assert saved["rooms"]["r1"]["paused"] is True
+
+
+def test_holiday_retry_after_failed_start(env):
+    """Kalender beim Start noch nicht geladen: nach einer Minute neuer Versuch."""
+    clock, hass, c = env
+    hass.services.events = [{"start": "2026-06-15", "end": "2026-06-16", "summary": "Feiertag"}]
+    real_call = hass.services.async_call
+    state = {"fail": True}
+
+    async def flaky(domain, service, data, blocking=False, return_response=False):
+        if domain == "calendar" and state["fail"]:
+            raise RuntimeError("Action calendar.get_events not found")
+        return await real_call(domain, service, data, blocking, return_response)
+
+    hass.services.async_call = flaky
+    run(c.async_start())
+    assert not c.holiday_today
+    state["fail"] = False
+    clock["now"] += timedelta(seconds=30)
+    run(c._async_evaluate())
+    assert not c.holiday_today  # noch innerhalb der Wartezeit
+    clock["now"] += timedelta(seconds=31)
+    run(c._async_evaluate())
+    assert c.holiday_today
+
+
+def test_room_sensors_are_read_for_display(env):
+    clock, hass, c = env
+    sub = c.entry.subentries["r1"]
+    sub.data = {**sub.data, "name": "Bad ", "temperature_entity": "sensor.bad_temp",
+                "humidity_entity": "sensor.bad_feuchte"}
+    hass.states.d["sensor.bad_temp"] = FakeState("20.5")
+    hass.states.d["sensor.bad_feuchte"] = FakeState("unavailable")
+    run(c.async_start())
+    room = c.as_dict()["rooms"][0]
+    assert room["name"] == "Bad"
+    assert room["current_temperature"] == 20.5
+    assert room["current_humidity"] is None
+    hass.states.d["sensor.bad_feuchte"] = FakeState("58")
+    run(c._async_evaluate())
+    assert c.as_dict()["rooms"][0]["current_humidity"] == 58.0
+    # Anzeige ändert nichts an der Regelung
+    assert temps_set(hass) == [21.0]

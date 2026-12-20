@@ -4,11 +4,12 @@
   "codeowners": [],
   "config_flow": true,
   "dependencies": ["http", "frontend"],
+  "after_dependencies": ["calendar"],
   "documentation": "https://github.com/LKrisKue/HA-Heizplan",
   "integration_type": "service",
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/LKrisKue/HA-Heizplan/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "0.1.0"
+  "version": "0.1.1"
 }

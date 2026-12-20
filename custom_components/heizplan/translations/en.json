@@ -32,7 +32,9 @@
             "name": "Name",
             "slug": "Identifier for entity IDs",
             "climate_entity": "Thermostat",
-            "window_entities": "Window sensors"
+            "window_entities": "Window sensors",
+            "temperature_entity": "Temperature sensor (display)",
+            "humidity_entity": "Humidity sensor (display)"
           }
         },
         "reconfigure": {
@@ -40,7 +42,9 @@
           "data": {
             "name": "Name",
             "climate_entity": "Thermostat",
-            "window_entities": "Window sensors"
+            "window_entities": "Window sensors",
+            "temperature_entity": "Temperature sensor (display)",
+            "humidity_entity": "Humidity sensor (display)"
           }
         }
       },

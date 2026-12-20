@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "heizplan"
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 
 STORAGE_VERSION = 1
 
@@ -24,6 +24,8 @@ CONF_NAME = "name"
 CONF_SLUG = "slug"
 CONF_CLIMATE = "climate_entity"
 CONF_WINDOWS = "window_entities"
+CONF_TEMP_SENSOR = "temperature_entity"
+CONF_HUMIDITY_SENSOR = "humidity_entity"
 
 DEFAULT_LEAD = 30  # Minuten Vorheizen
 
