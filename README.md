@@ -4,7 +4,7 @@ Wochenpläne mit drei Stufen (**Komfort**, **Eco**, **Nacht**) pro Raum für Hei
 Feiertage gelten wie Sonntag. Enthalten sind außerdem Absenkung bei Abwesenheit, ein Urlaubsmodus,
 die Fensterpause und eine Wochenkarte zum Bearbeiten direkt im Dashboard.
 
-> **Status: 0.2.2, bisher nur mit Unit-Tests geprüft, noch nicht gegen ein echtes Home Assistant
+> **Status: 0.2.3, bisher nur mit Unit-Tests geprüft, noch nicht gegen ein echtes Home Assistant
 > gelaufen.** Zuerst einen Raum anbinden, beobachten, dann die anderen.
 
 ## Funktionen
@@ -88,6 +88,12 @@ Bis Version 0.2.1 hießen die IDs `heizplan_…`. Beim ersten Start von 0.2.2 we
 (Verlauf bleibt erhalten); selbst vergebene IDs bleiben unberührt.
 
 Die Pläne selbst (Zeitblöcke) werden in der Karte bearbeitet und liegen im Home-Assistant-Speicher, sind also Teil von Backups.
+
+## Icon
+
+Das Icon liegt in `custom_components/heizplan/brand/` (ab Home Assistant 2026.3 wird es von dort angezeigt,
+nach der Installation auch im Marketplace). Die Entitäten haben eigene Symbole, die Stufe wechselt je nach
+Komfort/Eco/Nacht (`icons.json`).
 
 ## Diagnose
 
