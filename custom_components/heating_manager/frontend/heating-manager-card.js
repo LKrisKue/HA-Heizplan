@@ -833,7 +833,6 @@ class HeatingCardEditor extends HTMLElement {
 
 if (!customElements.get("heating-manager-card")) customElements.define("heating-manager-card", HeatingCard);
 // Alter Kartenname aus Heizplan (bis 0.3.x), damit bestehende Dashboards weiter laufen
-if (!customElements.get("heizplan-card")) customElements.define("heizplan-card", class extends HeatingCard {});
 if (!customElements.get("heating-manager-card-editor")) customElements.define("heating-manager-card-editor", HeatingCardEditor);
 window.customCards = window.customCards || [];
 if (!window.customCards.some((c) => c.type === "heating-manager-card")) {

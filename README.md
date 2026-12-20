@@ -73,8 +73,7 @@ Pro Raum (`<domain>.heating_manager_<kennung>_<schlüssel>`):
 
 ## Karte
 
-Zusätzlich zum Menüpunkt gibt es die Dashboard-Karte `type: custom:heating-manager-card`
-(der alte Name `custom:heizplan-card` funktioniert weiter).
+Zusätzlich zum Menüpunkt gibt es die Dashboard-Karte `type: custom:heating-manager-card`.
 
 ## Diagnose
 

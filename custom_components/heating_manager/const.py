@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "heating_manager"
 OLD_DOMAIN = "heizplan"  # bis 0.3.x
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 
 STORAGE_VERSION = 1
 
