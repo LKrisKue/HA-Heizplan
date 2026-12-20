@@ -14,6 +14,9 @@
       },
       "next_change": {
         "default": "mdi:clock-outline"
+      },
+      "heating_hours": {
+        "default": "mdi:radiator"
       }
     },
     "switch": {
@@ -73,6 +76,12 @@
         "default": "mdi:weather-windy",
         "state": {
           "off": "mdi:water-percent"
+        }
+      },
+      "underheat": {
+        "default": "mdi:thermometer-alert",
+        "state": {
+          "off": "mdi:thermometer-check"
         }
       }
     }

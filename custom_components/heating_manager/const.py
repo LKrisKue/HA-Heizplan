@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "heating_manager"
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 
 STORAGE_VERSION = 1
 
@@ -64,8 +64,8 @@ SUBENTRY_RECIPIENT = "recipient"
 CONF_NOTIFY_ACTION = "notify_action"  # z. B. notify.mobile_app_iphone_kris
 CONF_PERSON = "person_entity"
 CONF_ONLY_HOME = "only_when_home"
-CONF_ALERTS = "alerts"  # ["window", "humidity", "problem"]
-ALERT_TYPES = ["window", "humidity", "problem"]
+CONF_ALERTS = "alerts"  # ["window", "humidity", "problem", "underheat"]
+ALERT_TYPES = ["window", "humidity", "problem", "underheat"]
 CONF_NAME = "name"
 CONF_SLUG = "slug"
 CONF_CLIMATE = "climate_entity"
@@ -79,6 +79,11 @@ DEFAULT_LEAD = 30  # Minuten Vorheizen
 
 TICK_SECONDS = 15
 HOLIDAY_REFRESH_SECONDS = 3600
+VALVE_OPEN_PERCENT = 5  # darüber gilt „heizt“
+UNDERHEAT_GAP = 0.5  # K unter Soll …
+UNDERHEAT_MINUTES = 60  # … so lange, dann „wird nicht warm“
+UNDERHEAT_CLEAR_GAP = 0.2
+HEAT_GAP_MAX_SECONDS = 300  # längere Lücken zwischen zwei Auswertungen zählen nicht als Heizzeit
 PROBLEM_DELAY_SECONDS = 600  # so lange darf ein Gerät/Fühler ausfallen, bevor gemeldet wird
 
 STATIC_URL = "/heating_manager_static"

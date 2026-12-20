@@ -158,6 +158,9 @@
       },
       "next_change": {
         "name": "Nächster Wechsel"
+      },
+      "heating_hours": {
+        "name": "Heizzeit heute"
       }
     },
     "switch": {
@@ -203,6 +206,9 @@
       },
       "ventilate": {
         "name": "Lüften"
+      },
+      "underheat": {
+        "name": "Wird nicht warm"
       }
     }
   },
@@ -227,7 +233,8 @@
       "options": {
         "window": "Fenster zu lange offen",
         "humidity": "Luftfeuchte zu hoch",
-        "problem": "Störungen (Gerät aus, Batterie schwach)"
+        "problem": "Störungen (Gerät aus, Batterie schwach)",
+        "underheat": "Raum wird nicht warm"
       }
     }
   }

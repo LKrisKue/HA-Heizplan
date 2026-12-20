@@ -31,12 +31,21 @@ def _install_stubs(clock):
 
     mod("homeassistant")
     mod("homeassistant.config_entries", ConfigEntry=_Any)
+    import enum
+
+    class CoreState(enum.Enum):
+        not_running = "NOT_RUNNING"
+        starting = "STARTING"
+        running = "RUNNING"
+
     mod(
         "homeassistant.core",
         Event=_Any,
         HomeAssistant=_Any,
+        CoreState=CoreState,
         callback=lambda f: f,
     )
+    mod("homeassistant.const", EVENT_HOMEASSISTANT_STARTED="homeassistant_started")
     mod("homeassistant.helpers")
     mod(
         "homeassistant.helpers.event",
@@ -792,3 +801,96 @@ def test_low_battery_is_problem_and_pushed_once(env):
     hass.states.d["sensor.bad_heizung_batterie"] = FakeState("100", {})
     run(c._async_evaluate())
     assert not c.rooms["r1"].problem and c.rooms["r1"].problem_notified == ()
+
+
+# ---------------------------------------------------------------------- wird nicht warm / Heizzeit / Start
+
+
+def test_underheat_after_an_hour_with_hint_and_push(env):
+    clock, hass, c = env
+    c.entry.subentries["n1"] = FakeSub("Kris", {"notify_action": "notify.mobile_app_iphone_kris"}, "recipient")
+    clock["now"] = datetime(2026, 6, 15, 16, 0, tzinfo=TZ)  # Komfort 21
+    run(c.async_start())
+    room = c.rooms["r1"]
+    room.temp_sensor = "sensor.bad_temp"
+    room.valve_entity = "sensor.bad_ventil"
+    hass.states.d["sensor.bad_temp"] = FakeState("20.0")
+    hass.states.d["sensor.bad_ventil"] = FakeState("18")
+    run(c._async_evaluate())
+    clock["now"] = datetime(2026, 6, 15, 16, 59, tzinfo=TZ)
+    run(c._async_evaluate())
+    assert not room.underheat
+    clock["now"] = datetime(2026, 6, 15, 17, 0, tzinfo=TZ)
+    run(c._async_evaluate())
+    run(c._async_evaluate())
+    assert room.underheat
+    pushes = [d for dom, s, d in hass.services.calls if dom == "notify"]
+    assert len(pushes) == 1
+    assert pushes[0]["title"] == "Bad: wird nicht warm"
+    assert "20,0 °C statt 21,0 °C" in pushes[0]["message"] and "nur bis 18 %" in pushes[0]["message"]
+    d = c.as_dict()["rooms"][0]
+    assert d["underheat"] and d["heating"] is True
+    # 20,9 °C: noch innerhalb der Hysterese -> bleibt
+    hass.states.d["sensor.bad_temp"] = FakeState("20.7")
+    run(c._async_evaluate())
+    assert room.underheat
+    hass.states.d["sensor.bad_temp"] = FakeState("20.9")
+    run(c._async_evaluate())
+    assert not room.underheat and not room.underheat_notified
+
+
+def test_no_underheat_in_eco_or_window_pause(env):
+    clock, hass, c = env
+    clock["now"] = datetime(2026, 6, 15, 9, 0, tzinfo=TZ)  # Eco 19
+    run(c.async_start())
+    room = c.rooms["r1"]
+    room.temp_sensor = "sensor.bad_temp"
+    hass.states.d["sensor.bad_temp"] = FakeState("17.0")
+    run(c._async_evaluate())
+    clock["now"] = datetime(2026, 6, 15, 11, 0, tzinfo=TZ)
+    run(c._async_evaluate())
+    assert not room.underheat and room.underheat_since is None
+
+
+def test_heating_hours_counted_and_reset_at_midnight(env):
+    clock, hass, c = env
+    clock["now"] = datetime(2026, 6, 15, 22, 0, tzinfo=TZ)
+    run(c.async_start())
+    room = c.rooms["r1"]
+    room.valve_entity = "sensor.bad_ventil"
+    hass.states.d["sensor.bad_ventil"] = FakeState("40")
+    run(c._async_evaluate())
+    for minute in range(1, 61):  # eine Stunde offen, Auswertung jede Minute
+        clock["now"] = datetime(2026, 6, 15, 22, 0, tzinfo=TZ) + timedelta(minutes=minute)
+        run(c._async_evaluate())
+    hass.states.d["sensor.bad_ventil"] = FakeState("0")
+    clock["now"] = datetime(2026, 6, 15, 23, 1, 30, tzinfo=TZ)
+    run(c._async_evaluate())
+    clock["now"] = datetime(2026, 6, 15, 23, 30, tzinfo=TZ)
+    run(c._async_evaluate())
+    assert abs(room.heat_seconds - 3690) < 1  # 60 min + 90 s bis zur Meldung „zu“
+    assert c.as_dict()["rooms"][0]["heating_hours_today"] == 1.02
+    assert c._serialize()["rooms"]["r1"]["heat"]["seconds"] == 3690
+    clock["now"] = datetime(2026, 6, 16, 0, 0, 30, tzinfo=TZ)
+    run(c._async_evaluate())
+    assert room.heat_seconds == 0
+
+
+def test_calendars_loaded_after_home_assistant_started(env):
+    clock, hass, c = env
+    sys.modules["homeassistant.core"].CoreState  # vorhanden
+    hass.state = sys.modules["homeassistant.core"].CoreState.starting
+    listeners = {}
+
+    class Bus:
+        def async_listen_once(self, event, cb):
+            listeners[event] = cb
+            return lambda: None
+
+    hass.bus = Bus()
+    run(c.async_start())
+    assert not any(dom == "calendar" for dom, s, d in hass.services.calls)
+    assert "homeassistant_started" in listeners
+    hass.state = sys.modules["homeassistant.core"].CoreState.running
+    run(listeners["homeassistant_started"](None))
+    assert any(dom == "calendar" for dom, s, d in hass.services.calls)

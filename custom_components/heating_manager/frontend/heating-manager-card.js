@@ -226,6 +226,9 @@ class HeatingCard extends HTMLElement {
   _hero(room) {
     let status = REASON_LABEL[room.reason] || "";
     let statusCls = "";
+    if (room.heating === true) status = `${status ? status + " · " : ""}Ventil ${Math.round(room.valve)} % offen`;
+    else if (room.heating === false && typeof room.current_temperature === "number" && room.current_temperature < (room.manual ? room.manual.target : room.target) - 0.3)
+      status = `${status ? status + " · " : ""}Ventil zu – Thermostat wartet`;
     if (!room.active) {
       status = "Plan pausiert – es wird nichts geschrieben";
       statusCls = "muted";
@@ -234,6 +237,9 @@ class HeatingCard extends HTMLElement {
       statusCls = "warn";
     } else if (!room.available) {
       status = "Thermostat nicht erreichbar";
+      statusCls = "warn";
+    } else if (room.underheat) {
+      status = `Wird nicht warm – ${room.underheat_hint || ""}`;
       statusCls = "warn";
     }
     const next = room.next_change

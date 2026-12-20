@@ -25,6 +25,12 @@ Räume, Empfänger und Optionen werden dort eingerichtet, nicht mehr unter Gerä
 - **Störungen**: Thermostat oder Raumfühler 10 min ohne Wert, Batterie von Thermostat oder Raumfühler unter
   20 % (einstellbar) – als Sensor, in der Übersicht und als Push an Empfänger mit der Hinweisart „Störungen“.
 - **Verlauf**: In der Raumansicht Ist, Soll, Ventilstellung und Fensterpausen der letzten 24 Stunden.
+- **Status nach Ventil**: „Heizt“ bzw. „Hält Temperatur“, wenn das Ventil über 5 % offen ist, „Wartet – Ventil zu“,
+  wenn der Raum unter Soll liegt, das Thermostat aber (noch) nicht öffnet.
+- **Wird nicht warm**: Verlangt der Plan Komfort (oder gilt ein Handwert) und bleibt der Raum eine Stunde lang
+  mindestens 0,5 °C darunter, gibt es einen Hinweis mit Einschätzung nach Ventilstellung und – für Empfänger mit
+  „Raum wird nicht warm“ – einen Push.
+- **Heizzeit heute**: Sensor pro Raum, wie lange das Ventil heute offen war.
 - **Sommerpflege der Ventile** (optional): Mai–September mittwochs 11 Uhr für 3 min ganz öffnen.
 - **Respektiert Handeingriffe**: geschrieben wird nur, wenn sich der Planwert ändert; ein ausgeschaltetes
   Thermostat bleibt aus.

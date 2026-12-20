@@ -128,6 +128,9 @@
       },
       "next_change": {
         "name": "Next change"
+      },
+      "heating_hours": {
+        "name": "Heating time today"
       }
     },
     "switch": {
@@ -173,6 +176,9 @@
       },
       "ventilate": {
         "name": "Ventilate"
+      },
+      "underheat": {
+        "name": "Not warming up"
       }
     }
   },
@@ -197,7 +203,8 @@
       "options": {
         "window": "Window open too long",
         "humidity": "Humidity too high",
-        "problem": "Problems (device offline, low battery)"
+        "problem": "Problems (device offline, low battery)",
+        "underheat": "Room not warming up"
       }
     }
   }

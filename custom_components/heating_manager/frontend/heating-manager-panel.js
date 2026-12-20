@@ -2,7 +2,7 @@
  * Übersicht, Räume mit Wochenplan, Einstellungen (Räume, Empfänger, Optionen).
  * Läuft ohne Build-Schritt; Daten über die WebSocket-Schnittstelle der Integration.
  */
-const HM_VERSION = "1.1.0";
+const HM_VERSION = "1.2.0";
 const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 const DAY_SHORT = { mon: "Mo", tue: "Di", wed: "Mi", thu: "Do", fri: "Fr", sat: "Sa", sun: "So" };
 const DAY_LONG = { mon: "Montag", tue: "Dienstag", wed: "Mittwoch", thu: "Donnerstag", fri: "Freitag", sat: "Samstag", sun: "Sonntag" };
@@ -14,6 +14,8 @@ const STATUS = {
   heat: { color: "#E8701E", label: "Heizt" },
   hold: { color: "#D9A21B", label: "Hält Temperatur" },
   ok: { color: "#1FA37F", label: "Temperatur erreicht" },
+  wait: { color: "#6E7BB8", label: "Wartet – Ventil zu" },
+  slow: { color: "#C2410C", label: "Wird nicht warm" },
   air: { color: "#3D7BEA", label: "Pausiert – Fenster offen" },
   off: { color: "#8A929D", label: "Plan aus" },
   warn: { color: "#D93F3F", label: "Störung" },
@@ -182,7 +184,7 @@ class HeatingManagerPanel extends HTMLElement {
       return;
     }
     const rooms = d.rooms;
-    const heating = rooms.filter((r) => this._kind(r) === "heat").length;
+    const heating = rooms.filter((r) => (has(r.heating) ? r.heating : this._kind(r) === "heat")).length;
     const open = rooms.filter((r) => r.paused).length;
     $("summary").textContent = `${rooms.length} ${rooms.length === 1 ? "Raum" : "Räume"} · ${heating} heizen${open ? ` · ${open} Fenster offen` : ""}`;
     const o = d.outdoor || {};
@@ -215,11 +217,15 @@ class HeatingManagerPanel extends HTMLElement {
     if (r.problem) return "warn";
     if (!r.active) return "off";
     if (r.paused) return "air";
-    const v = r.valve;
-    if (has(v)) return v > 20 ? "heat" : v > 0 ? "hold" : "ok";
+    if (r.underheat) return "slow";
     const t = this._target(r);
-    if (has(r.current_temperature) && has(t)) return r.current_temperature < t - 0.3 ? "heat" : "ok";
-    return "ok";
+    const below = has(r.current_temperature) && has(t) && r.current_temperature < t - 0.3;
+    // Die Eve-Thermostate melden nie „heizt“ – maßgeblich ist das Ventil
+    if (has(r.valve)) {
+      if (r.valve > 5) return below ? "heat" : "hold";
+      return below ? "wait" : "ok";
+    }
+    return below ? "heat" : "ok";
   }
 
   _gauge(r, size = 220) {
@@ -279,10 +285,18 @@ class HeatingManagerPanel extends HTMLElement {
       ${cell("Feuchte", has(r.current_humidity) ? `${num(r.current_humidity, 0)} %` : "–", humC ? `color:${humC}` : "")}
       ${cell("Taupunkt", has(r.dew_point) ? `${num(r.dew_point)}°` : "–")}
       ${cell("Ventil", has(r.valve) ? `${num(r.valve, 0)} %` : "–")}
-      ${cell("Außen", has(o.temperature) ? `${num(o.temperature)}°` : "–")}
+      ${has(r.heating_hours_today) ? cell("Heute geheizt", `${num(r.heating_hours_today)} h`) : cell("Außen", has(o.temperature) ? `${num(o.temperature)}°` : "–")}
       ${cell("Fernmessung", rm === null || rm === undefined ? "–" : rm ? "an" : "aus", rm ? "color:#1FA37F" : "")}
       ${cell("Offset", has(r.offset) ? `${r.offset > 0 ? "+" : ""}${num(r.offset)} K` : "–", rm && Number(r.offset) !== 0 ? "color:var(--error-color,#d93f3f)" : "")}
     </div>`;
+  }
+
+  _underheat(r) {
+    if (!r.underheat) return "";
+    const mins = this._openMin(r.underheat_since);
+    const dur = mins >= 60 ? `${Math.floor(mins / 60)} h ${String(mins % 60).padStart(2, "0")} min` : `${mins} min`;
+    return `<div class="slow"><div class="at">Wird seit ${dur} nicht warm – ${num(r.current_temperature)} statt ${num(this._target(r))} °C</div>
+      <div class="as">${esc(r.underheat_hint || "")}</div></div>`;
   }
 
   _manual(r) {
@@ -315,7 +329,10 @@ class HeatingManagerPanel extends HTMLElement {
     const chips = [];
     const heat = rooms.filter((r) => this._kind(r) === "heat").length;
     const hold = rooms.filter((r) => this._kind(r) === "hold").length;
-    chips.push(this._chip(`${heat} heizen${hold ? ` · ${hold} halten` : ""}`, STATUS.heat.color));
+    const wait = rooms.filter((r) => this._kind(r) === "wait").length;
+    chips.push(this._chip(`${heat} heizen${hold ? ` · ${hold} halten` : ""}${wait ? ` · ${wait} warten` : ""}`, STATUS.heat.color));
+    const slow = rooms.filter((r) => r.underheat).length;
+    if (slow) chips.push(this._chip(`${slow} ${slow > 1 ? "werden" : "wird"} nicht warm`, STATUS.slow.color));
     const open = rooms.filter((r) => r.paused).length;
     if (open) chips.push(this._chip(`${open} Fenster offen`, STATUS.air.color));
     const prob = rooms.filter((r) => r.problem).length;
@@ -332,6 +349,7 @@ class HeatingManagerPanel extends HTMLElement {
         (r) => `<section class="card rc ${this._admin ? "click" : ""}" ${this._admin ? `data-act="room-cfg:${r.id}" role="button" tabindex="0" aria-label="${esc(r.name)}: Raumeinstellungen öffnen"` : ""}>
           <div class="rh"><h3>${esc(r.name)}</h3>${this._badge(r)}</div>
           ${this._gauge(r)}
+          ${this._underheat(r)}
           ${this._manual(r)}
           ${this._airing(r)}
           ${r.humidity_alert ? `<div class="airing"><div class="at">Luftfeuchte hoch – bitte lüften</div></div>` : ""}
@@ -384,6 +402,7 @@ class HeatingManagerPanel extends HTMLElement {
         <section class="card side">
           <div class="rh"><h2>${esc(r.name)}</h2>${this._badge(r)}</div>
           ${this._gauge(r)}
+          ${this._underheat(r)}
           ${this._manual(r)}
           ${this._airing(r)}
           <div class="row"><span>Plan aktiv</span>${this._switch("plan-toggle", r.active, "Plan aktiv")}</div>
@@ -492,7 +511,7 @@ class HeatingManagerPanel extends HTMLElement {
         const d = r.data;
         const action = c.notify.find((n) => n.entity_id === d.notify_action);
         return `<div class="row"><div><b>${esc(r.title)}</b><div class="muted small">${esc(action ? action.name : d.notify_action)}${d.person_entity && d.only_when_home !== false ? " · nur wenn zu Hause" : ""}</div></div>
-          <span class="rowr"><span class="muted small">${(d.alerts || []).map((a) => ({ window: "Fenster", humidity: "Feuchte", problem: "Störungen" }[a] || a)).join(" · ")}</span>
+          <span class="rowr"><span class="muted small">${(d.alerts || []).map((a) => ({ window: "Fenster", humidity: "Feuchte", problem: "Störungen", underheat: "Nicht warm" }[a] || a)).join(" · ")}</span>
           <button class="icon" data-act="rec-edit:${r.id}" aria-label="${esc(r.title)} bearbeiten"><ha-icon icon="mdi:pencil"></ha-icon></button></span></div>`;
       })
       .join("");
@@ -548,7 +567,7 @@ class HeatingManagerPanel extends HTMLElement {
     const c = this._cfg.candidates;
     if (!this._form || this._form.kind !== "recipient" || this._form.id !== (rec ? rec.id : "new")) {
       const d = rec ? rec.data : {};
-      this._form = { kind: "recipient", id: rec ? rec.id : "new", data: { notify_action: d.notify_action || "", person_entity: d.person_entity || "", only_when_home: d.only_when_home !== false, alerts: d.alerts || ["window", "humidity", "problem"] } };
+      this._form = { kind: "recipient", id: rec ? rec.id : "new", data: { notify_action: d.notify_action || "", person_entity: d.person_entity || "", only_when_home: d.only_when_home !== false, alerts: d.alerts || ["window", "humidity", "problem", "underheat"] } };
     }
     const f = this._form.data;
     return `<div class="form">
@@ -558,7 +577,8 @@ class HeatingManagerPanel extends HTMLElement {
       <div class="row"><span>Hinweise</span><span class="wrap">
         <button class="pill sm ${f.alerts.includes("window") ? "on" : ""}" data-act="form-alert:window">Fenster offen</button>
         <button class="pill sm ${f.alerts.includes("humidity") ? "on" : ""}" data-act="form-alert:humidity">Luftfeuchte</button>
-        <button class="pill sm ${f.alerts.includes("problem") ? "on" : ""}" data-act="form-alert:problem">Störungen</button></span></div>
+        <button class="pill sm ${f.alerts.includes("problem") ? "on" : ""}" data-act="form-alert:problem">Störungen</button>
+        <button class="pill sm ${f.alerts.includes("underheat") ? "on" : ""}" data-act="form-alert:underheat">Raum wird nicht warm</button></span></div>
       <div class="actions">${rec ? `<button class="btn danger" data-act="rec-del:${rec.id}">Entfernen</button><span class="grow"></span>` : ""}
         <button class="btn" data-act="form-cancel">Abbrechen</button><button class="btn primary" data-act="rec-save">Speichern</button></div>
     </div>`;
@@ -1048,6 +1068,7 @@ class HeatingManagerPanel extends HTMLElement {
       .gval { position:absolute; left:0; right:0; top:34%; text-align:center; }
       .gnum { font-size:44px; font-weight:300; line-height:1; } .gnum span { font-size:16px; vertical-align:top; margin-left:2px; }
       .gsub { font-size:13px; color:var(--secondary-text-color); margin-top:6px; } .gsub b { color:var(--primary-text-color); }
+      .slow { margin-top:8px; padding:12px 14px; border-radius:14px; background:${tint("#C2410C", 12)}; color:#B23A0A; }
       .manual { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-top:8px; padding:12px 14px; border-radius:14px; background:${tint("#7C5CD6", 14)}; color:#6A4BC4; }
       .manual .btn { min-height:36px; }
       .hist { margin-top:16px; } .hl { padding:24px 0; }

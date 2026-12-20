@@ -1,12 +1,12 @@
-"""Sensoren: aktuelle Stufe, Plan-Solltemperatur, nächster Wechsel."""
+"""Sensoren: aktuelle Stufe, Plan-Solltemperatur, nächster Wechsel, Heizzeit heute."""
 
 from __future__ import annotations
 
 from datetime import datetime
 from typing import Any
 
-from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
-from homeassistant.const import UnitOfTemperature
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
+from homeassistant.const import UnitOfTemperature, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -30,6 +30,7 @@ async def async_setup_entry(
                 StageSensor(coordinator, room),
                 TargetSensor(coordinator, room),
                 NextChangeSensor(coordinator, room),
+                HeatingHoursSensor(coordinator, room),
             ],
             config_subentry_id=subentry_id,
         )
@@ -91,3 +92,23 @@ class NextChangeSensor(HeatingEntity, SensorEntity):
     @property
     def native_value(self) -> datetime | None:
         return self.room.next_change_at
+
+
+class HeatingHoursSensor(HeatingEntity, SensorEntity):
+    """Wie lange das Ventil heute offen war (über 5 %). Beginnt um Mitternacht bei 0."""
+
+    _attr_device_class = SensorDeviceClass.DURATION
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+    _attr_native_unit_of_measurement = UnitOfTime.HOURS
+    _attr_suggested_display_precision = 1
+
+    def __init__(self, coordinator, room) -> None:
+        super().__init__(coordinator, "sensor", "heating_hours", room)
+
+    @property
+    def available(self) -> bool:
+        return self.room.valve_entity is not None
+
+    @property
+    def native_value(self) -> float | None:
+        return round(self.room.heat_seconds / 3600, 2) if self.room.valve_entity else None

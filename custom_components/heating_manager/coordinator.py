@@ -11,7 +11,8 @@ import math
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+from homeassistant.core import CoreState, Event, HomeAssistant, callback
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
@@ -64,6 +65,11 @@ from .const import (
     DEFAULT_MANUAL_HOLD,
     DEFAULT_BATTERY_LOW,
     MANUAL_GRACE_SECONDS,
+    VALVE_OPEN_PERCENT,
+    UNDERHEAT_GAP,
+    UNDERHEAT_MINUTES,
+    UNDERHEAT_CLEAR_GAP,
+    HEAT_GAP_MAX_SECONDS,
     DEFAULT_WINDOW_ALERT_MINUTES,
     DOMAIN,
     HOLIDAY_REFRESH_SECONDS,
@@ -164,6 +170,16 @@ class RoomRuntime:
     battery: float | None = None
     battery_entity: str | None = None  # die mit dem niedrigsten Stand
     problem_notified: tuple[str, ...] = ()
+    # Raum wird nicht warm
+    underheat_since: datetime | None = None
+    underheat: bool = False
+    underheat_valve_max: float = 0.0
+    underheat_notified: bool = False
+    # Heizzeit heute (Ventil offen)
+    heat_day: date | None = None
+    heat_seconds: float = 0.0
+    heat_last: datetime | None = None
+    heat_open: bool = False
 
 
 class HeatingCoordinator:
@@ -189,6 +205,7 @@ class HeatingCoordinator:
         self._warned: set[str] = set()
         self._listeners: list[Callable[[], None]] = []
         self._unsubs: list[Callable[[], None]] = []
+        self._last_periodic_save: datetime | None = None
         self._state_unsub: Callable[[], None] | None = None
         self._snapshot: Any = None
         self._running = False
@@ -376,6 +393,13 @@ class HeatingCoordinator:
                 room.manual_mode = man.get("mode")
                 room.manual_since = dt_util.parse_datetime(man["since"]) if man.get("since") else None
                 room.manual_until = dt_util.parse_datetime(man["until"]) if man.get("until") else None
+            heat = saved.get("heat") or {}
+            if heat.get("day"):
+                try:
+                    room.heat_day = date.fromisoformat(heat["day"])
+                    room.heat_seconds = float(heat.get("seconds", 0))
+                except ValueError:
+                    pass
             self._find_device_entities(room)
             self.rooms[subentry_id] = room
 
@@ -384,7 +408,26 @@ class HeatingCoordinator:
             async_track_time_interval(self.hass, self._tick, timedelta(seconds=TICK_SECONDS))
         )
         self._running = True
-        await self._async_refresh_calendars()
+        if getattr(self.hass, "state", CoreState.running) is not CoreState.running:
+            # Kalender sind beim Start oft noch nicht bereit: erst nach dem Hochfahren abrufen
+            self._holiday_refreshed = dt_util.now()
+            fired = False
+
+            async def _started(_event: Event) -> None:
+                nonlocal fired
+                fired = True
+                await self._async_refresh_calendars()
+                await self._async_evaluate()
+
+            unsub = self.hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, _started)
+
+            def _remove() -> None:
+                if not fired:
+                    unsub()
+
+            self._unsubs.append(_remove)
+        else:
+            await self._async_refresh_calendars()
         await self._async_evaluate()
         self._save()
 
@@ -493,6 +536,7 @@ class HeatingCoordinator:
                     "paused": r.window.paused,
                     "open_delay": r.open_delay,
                     "close_delay": r.close_delay,
+                    "heat": {"day": r.heat_day.isoformat(), "seconds": round(r.heat_seconds)} if r.heat_day else None,
                     "manual": (
                         {
                             "target": r.manual_target,
@@ -636,6 +680,9 @@ class HeatingCoordinator:
 
         for room in self.rooms.values():
             await self._async_evaluate_room(room, now, force)
+        if self._last_periodic_save is None or (now - self._last_periodic_save).total_seconds() >= 300:
+            self._last_periodic_save = now
+            self._save()  # Heizzeit nicht verlieren
 
         snapshot = (
             self.outdoor(),
@@ -671,6 +718,8 @@ class HeatingCoordinator:
                     r.manual_target,
                     r.manual_until,
                     r.battery,
+                    r.underheat,
+                    round(r.heat_seconds / 360),
                     json.dumps(r.raw_program, sort_keys=True),
                 )
                 for r in self.ordered_rooms()
@@ -710,6 +759,76 @@ class HeatingCoordinator:
             st = self.hass.states.get(room.remote_entity)
             if st is not None and st.state not in BAD_STATES:
                 room.remote_measurement = st.state == "on"
+
+    def _count_heat(self, room: RoomRuntime, now: datetime) -> None:
+        """Heizzeit heute = Zeit mit Ventil über VALVE_OPEN_PERCENT."""
+        today = now.date()
+        if room.heat_day != today:
+            room.heat_day = today
+            room.heat_seconds = 0.0
+            room.heat_last = None
+        if room.heat_last is not None and room.heat_open:
+            gap = (now - room.heat_last).total_seconds()
+            if 0 < gap <= HEAT_GAP_MAX_SECONDS:
+                room.heat_seconds += gap
+        room.heat_last = now
+        room.heat_open = room.valve is not None and room.valve > VALVE_OPEN_PERCENT
+
+    def _effective_target(self, room: RoomRuntime) -> float | None:
+        if room.manual_target is not None:
+            return room.manual_target
+        return room.decision.target if room.decision else None
+
+    def _check_underheat(self, room: RoomRuntime, climate_state: Any, now: datetime) -> None:
+        """Komfort (oder Handwert) verlangt, Raum bleibt aber deutlich darunter."""
+        target = self._effective_target(room)
+        wants_warm = room.manual_target is not None or (room.decision is not None and room.decision.stage == "comfort")
+        ok_to_judge = (
+            room.active
+            and room.available
+            and not room.window.paused
+            and not room.exercising
+            and not (self.vacation_active or self.away)
+            and (climate_state is None or climate_state.state != "off")
+            and room.current_temperature is not None
+            and target is not None
+            and wants_warm
+        )
+        if ok_to_judge and room.current_temperature < target - UNDERHEAT_GAP:
+            if room.underheat_since is None:
+                room.underheat_since = now
+                room.underheat_valve_max = 0.0
+            if room.valve is not None:
+                room.underheat_valve_max = max(room.underheat_valve_max, room.valve)
+            room.underheat = (now - room.underheat_since).total_seconds() >= UNDERHEAT_MINUTES * 60
+            return
+        if ok_to_judge and room.underheat and room.current_temperature < target - UNDERHEAT_CLEAR_GAP:
+            return  # Hysterese: erst ab knapp unter Soll wieder gut
+        room.underheat_since = None
+        room.underheat = False
+        room.underheat_valve_max = 0.0
+        room.underheat_notified = False
+
+    def underheat_hint(self, room: RoomRuntime) -> str:
+        if room.valve_entity is None:
+            return "Heizkörper prüfen: wird er richtig warm?"
+        v = round(room.underheat_valve_max)
+        if v >= 60:
+            return f"Ventil war bis {v} % offen – der Heizkörper wird vermutlich nicht warm genug (Vorlauf/Heizkessel prüfen)."
+        if v <= 30:
+            return f"Ventil öffnet nur bis {v} % – das Thermostat regelt sehr zurückhaltend. Komfort etwas höher stellen hilft."
+        return f"Ventil bis {v} % offen. Heizkörper prüfen: wird er richtig warm?"
+
+    async def _async_notify_underheat(self, room: RoomRuntime, now: datetime) -> None:
+        if not room.underheat or room.underheat_notified or self._quiet(now):
+            return
+        target = self._effective_target(room)
+        mins = int((now - room.underheat_since).total_seconds() // 60) if room.underheat_since else UNDERHEAT_MINUTES
+        ist = f"{room.current_temperature:.1f}".replace(".", ",")
+        soll = f"{target:.1f}".replace(".", ",")
+        msg = f"Seit {mins} min {ist} °C statt {soll} °C. " + self.underheat_hint(room)
+        if await self._async_notify(room, "underheat", f"{room.name}: wird nicht warm", msg, f"underheat_{room.slug}"):
+            room.underheat_notified = True
 
     def _read_battery(self, room: RoomRuntime) -> None:
         low: tuple[float, str] | None = None
@@ -872,6 +991,7 @@ class HeatingCoordinator:
         room.current_humidity = self._read_number(room.humidity_sensor)
         self._read_device_extras(room)
         room.valve = self._read_number(room.valve_entity)
+        self._count_heat(room, now)
         self._read_battery(room)
         temp_for_dew = room.current_temperature
         if temp_for_dew is None:
@@ -934,6 +1054,8 @@ class HeatingCoordinator:
         )
         change = next_change(room.program, now, self.holidays, school)
         room.next_change_at, room.next_stage = change if change else (None, None)
+        self._check_underheat(room, climate_state, now)
+        await self._async_notify_underheat(room, now)
 
         if force:
             room.last_applied = None
@@ -1210,6 +1332,11 @@ class HeatingCoordinator:
                     ),
                     "battery": r.battery,
                     "battery_entity": r.battery_entity,
+                    "heating": (r.valve > VALVE_OPEN_PERCENT) if r.valve is not None else None,
+                    "heating_hours_today": round(r.heat_seconds / 3600, 2) if r.valve_entity else None,
+                    "underheat": r.underheat,
+                    "underheat_since": r.underheat_since.isoformat() if r.underheat_since else None,
+                    "underheat_hint": self.underheat_hint(r) if r.underheat else None,
                     "temperature_entity": r.temp_sensor,
                     "valve_entity": r.valve_entity,
                     "windows": list(r.windows),

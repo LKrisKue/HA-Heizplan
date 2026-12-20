@@ -27,6 +27,7 @@ async def async_setup_entry(
                     RoomProblem(coordinator, room),
                     RoomAlert(coordinator, room, "window_alert"),
                     RoomAlert(coordinator, room, "ventilate"),
+                    RoomUnderheat(coordinator, room),
                 ],
                 config_subentry_id=subentry_id,
             )
@@ -92,3 +93,25 @@ class RoomAlert(HeatingEntity, BinarySensorEntity):
         if self._key == "window_alert":
             return {"open_since": room.open_any_since.isoformat() if room.open_any_since else None}
         return {"humidity": room.current_humidity, "threshold": self.coordinator.humidity_threshold}
+
+
+class RoomUnderheat(HeatingEntity, BinarySensorEntity):
+    """An, wenn der Raum seit einer Stunde deutlich unter dem Komfort-/Handwert bleibt."""
+
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+
+    def __init__(self, coordinator, room) -> None:
+        super().__init__(coordinator, "binary_sensor", "underheat", room)
+
+    @property
+    def is_on(self) -> bool:
+        return self.room.underheat
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        room = self.room
+        return {
+            "since": room.underheat_since.isoformat() if room.underheat_since else None,
+            "valve_max": round(room.underheat_valve_max) if room.underheat_since else None,
+            "hint": self.coordinator.underheat_hint(room) if room.underheat else None,
+        }
