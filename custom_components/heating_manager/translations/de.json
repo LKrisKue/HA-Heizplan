@@ -226,7 +226,8 @@
     "alerts": {
       "options": {
         "window": "Fenster zu lange offen",
-        "humidity": "Luftfeuchte zu hoch"
+        "humidity": "Luftfeuchte zu hoch",
+        "problem": "Störungen (Gerät aus, Batterie schwach)"
       }
     }
   }

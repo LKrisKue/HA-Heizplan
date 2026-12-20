@@ -44,6 +44,8 @@ from .const import (
     CONF_SCHOOL_WEEKEND,
     CONF_TEMP_SENSOR,
     CONF_VALVE_EXERCISE,
+    CONF_MANUAL_HOLD,
+    CONF_BATTERY_LOW,
     CONF_WINDOW_ALERT_BELOW,
     CONF_WINDOW_ALERT_MINUTES,
     CONF_WINDOWS,
@@ -59,6 +61,9 @@ from .const import (
     DEFAULT_QUIET_START,
     DEFAULT_WINDOW_ALERT_BELOW,
     DEFAULT_VALVE_EXERCISE,
+    DEFAULT_MANUAL_HOLD,
+    DEFAULT_BATTERY_LOW,
+    MANUAL_GRACE_SECONDS,
     DEFAULT_WINDOW_ALERT_MINUTES,
     DOMAIN,
     HOLIDAY_REFRESH_SECONDS,
@@ -148,6 +153,17 @@ class RoomRuntime:
     humidity_alert: bool = False
     window_notified: bool = False
     humidity_notified: bool = False
+    # Handwert (Solltemperatur von Hand geändert)
+    manual_target: float | None = None
+    manual_since: datetime | None = None
+    manual_until: datetime | None = None  # None = bis zum Planwechsel bzw. bis Zurücksetzen
+    manual_plan_target: float | None = None  # Planwert beim Erkennen (für „bis zum Planwechsel“)
+    manual_mode: str | None = None
+    # Batterien (Thermostat und Raumfühler)
+    battery_entities: tuple[str, ...] = ()
+    battery: float | None = None
+    battery_entity: str | None = None  # die mit dem niedrigsten Stand
+    problem_notified: tuple[str, ...] = ()
 
 
 class HeatingCoordinator:
@@ -258,6 +274,14 @@ class HeatingCoordinator:
         return int(self._conf.get(CONF_HUMIDITY_MINUTES, DEFAULT_HUMIDITY_MINUTES))
 
     @property
+    def manual_hold(self) -> str:
+        return str(self._conf.get(CONF_MANUAL_HOLD, DEFAULT_MANUAL_HOLD))
+
+    @property
+    def battery_low(self) -> float:
+        return float(self._conf.get(CONF_BATTERY_LOW, DEFAULT_BATTERY_LOW))
+
+    @property
     def recipients(self) -> list[dict[str, Any]]:
         return [
             dict(sub.data)
@@ -345,6 +369,13 @@ class HeatingCoordinator:
                 close_delay=int(saved.get("close_delay", self.close_delay)),
             )
             room.window.paused = bool(saved.get("paused", False))
+            man = saved.get("manual") or {}
+            if man.get("target") is not None:
+                room.manual_target = float(man["target"])
+                room.manual_plan_target = man.get("plan_target")
+                room.manual_mode = man.get("mode")
+                room.manual_since = dt_util.parse_datetime(man["since"]) if man.get("since") else None
+                room.manual_until = dt_util.parse_datetime(man["until"]) if man.get("until") else None
             self._find_device_entities(room)
             self.rooms[subentry_id] = room
 
@@ -370,6 +401,7 @@ class HeatingCoordinator:
                 for e in (r.temp_sensor, r.humidity_sensor, r.offset_entity, r.remote_entity, r.valve_entity)
                 if e
             )
+            watched.update(r.battery_entities)
         watched.update(self.presence_entities)
         for e in (self.outdoor_sensor, self.outdoor_humidity_sensor, self.holiday_entity):
             if e:
@@ -418,6 +450,34 @@ class HeatingCoordinator:
                     room.valve_entity = eid
         except Exception as err:  # noqa: BLE001 - nur Komfort, darf nichts blockieren
             _LOGGER.debug("Gerätesuche für %s fehlgeschlagen: %s", room.name, err)
+        room.battery_entities = tuple(self._battery_entities(room))
+
+    def _battery_entities(self, room: RoomRuntime) -> list[str]:
+        """Batteriestand (%) der Geräte von Thermostat und Raumfühler."""
+        try:
+            from homeassistant.helpers import entity_registry as er
+        except ImportError:  # Testumgebung ohne HA
+            return []
+        found: list[str] = []
+        try:
+            reg = er.async_get(self.hass)
+            devices: list[str] = []
+            for eid in (room.climate, room.temp_sensor, room.humidity_sensor):
+                ent = reg.async_get(eid) if eid else None
+                if ent is not None and ent.device_id and ent.device_id not in devices:
+                    devices.append(ent.device_id)
+            for dev in devices:
+                for ent in er.async_entries_for_device(reg, dev):
+                    eid = ent.entity_id
+                    if not eid.startswith("sensor."):
+                        continue
+                    dc = ent.device_class or ent.original_device_class
+                    if dc == "battery" or eid.endswith("_battery"):
+                        if eid not in found:
+                            found.append(eid)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("Batteriesuche für %s fehlgeschlagen: %s", room.name, err)
+        return found
 
     # ------------------------------------------------------------------ Speichern
 
@@ -433,6 +493,17 @@ class HeatingCoordinator:
                     "paused": r.window.paused,
                     "open_delay": r.open_delay,
                     "close_delay": r.close_delay,
+                    "manual": (
+                        {
+                            "target": r.manual_target,
+                            "plan_target": r.manual_plan_target,
+                            "mode": r.manual_mode,
+                            "since": r.manual_since.isoformat() if r.manual_since else None,
+                            "until": r.manual_until.isoformat() if r.manual_until else None,
+                        }
+                        if r.manual_target is not None
+                        else None
+                    ),
                 }
                 for rid, r in self.rooms.items()
             },
@@ -597,6 +668,9 @@ class HeatingCoordinator:
                     r.valve,
                     r.airing_minutes,
                     r.exercising,
+                    r.manual_target,
+                    r.manual_until,
+                    r.battery,
                     json.dumps(r.raw_program, sort_keys=True),
                 )
                 for r in self.ordered_rooms()
@@ -637,12 +711,24 @@ class HeatingCoordinator:
             if st is not None and st.state not in BAD_STATES:
                 room.remote_measurement = st.state == "on"
 
+    def _read_battery(self, room: RoomRuntime) -> None:
+        low: tuple[float, str] | None = None
+        for eid in room.battery_entities:
+            value = self._read_number(eid)
+            if value is None:
+                continue
+            if low is None or value < low[0]:
+                low = (value, eid)
+        room.battery, room.battery_entity = low if low else (None, None)
+
     def _check_problem(self, room: RoomRuntime, now: datetime) -> None:
         problems: list[str] = []
         if not room.available:
             problems.append("thermostat")
         if room.temp_sensor and room.current_temperature is None:
             problems.append("temperature_sensor")
+        if room.battery is not None and room.battery <= self.battery_low:
+            problems.append("battery")
         if problems:
             if room.problem_since is None:
                 room.problem_since = now
@@ -652,6 +738,28 @@ class HeatingCoordinator:
             room.problem_since = None
             room.problems = ()
             room.problem = False
+
+    async def _async_notify_problem(self, room: RoomRuntime, now: datetime) -> None:
+        """Störung per Push melden – einmal je neuer Störung, nicht in der Ruhezeit."""
+        current = room.problems if room.problem else ()
+        if not current:
+            room.problem_notified = ()
+            return
+        new = [p for p in current if p not in room.problem_notified]
+        if not new or self._quiet(now):
+            return
+        parts = []
+        for p in new:
+            if p == "thermostat":
+                parts.append("Thermostat nicht erreichbar")
+            elif p == "temperature_sensor":
+                parts.append("Raumfühler liefert keinen Wert")
+            elif p == "battery":
+                name = self._name_of(room.battery_entity) if room.battery_entity else "Gerät"
+                parts.append(f"Batterie schwach ({round(room.battery or 0)} % – {name})")
+        msg = ", ".join(parts) + "."
+        if await self._async_notify(room, "problem", f"{room.name}: Störung", msg, f"problem_{room.slug}"):
+            room.problem_notified = tuple(current)
 
     async def _async_check_ventilation(self, room: RoomRuntime, now: datetime) -> None:
         """Fenster zu lange offen (bei Kälte) und Luftfeuchte zu hoch."""
@@ -764,6 +872,7 @@ class HeatingCoordinator:
         room.current_humidity = self._read_number(room.humidity_sensor)
         self._read_device_extras(room)
         room.valve = self._read_number(room.valve_entity)
+        self._read_battery(room)
         temp_for_dew = room.current_temperature
         if temp_for_dew is None:
             cs = self.hass.states.get(room.climate)
@@ -779,6 +888,7 @@ class HeatingCoordinator:
             room.last_applied = None
             room.retry_after = None
         self._check_problem(room, now)
+        await self._async_notify_problem(room, now)
         await self._async_check_ventilation(room, now)
 
         # --- Fensterpause
@@ -833,9 +943,15 @@ class HeatingCoordinator:
         if climate_state is not None and climate_state.state == "off":
             room.exercising = False
             return  # bewusst aus: erst anwenden, wenn wieder Heizen
+        self._track_manual(room, climate_state, now)
         # Sommerpflege: kurz voll öffnen, danach schreibt der Vergleich den Planwert zurück
         room.exercising = self._exercise_now(now)
-        target = VALVE_EXERCISE_TEMP if room.exercising else room.decision.target
+        if room.exercising:
+            target = VALVE_EXERCISE_TEMP
+        elif room.manual_target is not None:
+            target = room.manual_target
+        else:
+            target = room.decision.target
         if room.last_applied == target:
             return
         if room.retry_after and now < room.retry_after:
@@ -848,6 +964,71 @@ class HeatingCoordinator:
             self._save()
         else:
             room.retry_after = now + timedelta(seconds=RETRY_SECONDS)
+
+    def _clear_manual(self, room: RoomRuntime) -> None:
+        room.manual_target = None
+        room.manual_since = None
+        room.manual_until = None
+        room.manual_plan_target = None
+        room.manual_mode = None
+
+    def _track_manual(self, room: RoomRuntime, climate_state: Any, now: datetime) -> None:
+        """Von Hand geänderte Solltemperatur erkennen, halten und wieder beenden."""
+        plan = room.decision.target if room.decision else None
+        # Ende des Handwerts
+        if room.manual_target is not None:
+            expired = False
+            if self.vacation_active or self.away:
+                expired = True
+            elif room.manual_mode == "next":
+                expired = plan is not None and room.manual_plan_target is not None and abs(plan - room.manual_plan_target) > 0.01
+            elif room.manual_until is not None:
+                expired = now >= room.manual_until
+            if expired:
+                self._clear_manual(room)
+                room.last_applied = None  # Planwert gleich schreiben
+                self._save()
+                return
+        if room.exercising or room.last_applied is None or climate_state is None:
+            return
+        if room.last_written_at is not None and (now - room.last_written_at).total_seconds() < MANUAL_GRACE_SECONDS:
+            return  # Thermostat meldet nach dem Schreiben evtl. noch kurz den alten Wert
+        raw = (getattr(climate_state, "attributes", None) or {}).get("temperature")
+        if not isinstance(raw, (int, float)):
+            return
+        reported = float(raw)
+        if abs(reported - room.last_applied) < 0.05:
+            return
+        # Von Hand zurück auf den Planwert gestellt
+        if room.manual_target is not None and plan is not None and abs(reported - plan) < 0.05:
+            self._clear_manual(room)
+            room.last_applied = reported
+            self._save()
+            return
+        if self.vacation_active or self.away:
+            return  # dann gilt der Plan (höchstens Eco) weiter
+        mode = self.manual_hold
+        room.manual_target = reported
+        room.manual_since = now
+        room.manual_mode = mode
+        room.manual_plan_target = plan
+        room.manual_until = None
+        if mode not in ("next", "keep"):
+            try:
+                room.manual_until = now + timedelta(minutes=int(mode))
+            except ValueError:
+                room.manual_mode = "next"
+        room.last_applied = reported  # nicht zurückschreiben
+        _LOGGER.debug("%s: Handwert %.1f °C erkannt (%s)", room.name, reported, room.manual_mode)
+        self._save()
+
+    async def async_reset_manual(self, room_id: str) -> None:
+        """„Zurück zum Plan“."""
+        room = self.rooms[room_id]
+        self._clear_manual(room)
+        room.last_applied = None
+        self._save()
+        await self._async_evaluate()
 
     async def _call_climate(self, service: str, room: RoomRuntime, data: dict[str, Any]) -> bool:
         try:
@@ -1013,6 +1194,24 @@ class HeatingCoordinator:
                     "valve": r.valve,
                     "dew_point": r.dew_point,
                     "exercising": r.exercising,
+                    "manual": (
+                        {
+                            "target": r.manual_target,
+                            "mode": r.manual_mode,
+                            "since": r.manual_since.isoformat() if r.manual_since else None,
+                            "until": (
+                                r.manual_until.isoformat()
+                                if r.manual_until
+                                else (r.next_change_at.isoformat() if r.manual_mode == "next" and r.next_change_at else None)
+                            ),
+                        }
+                        if r.manual_target is not None
+                        else None
+                    ),
+                    "battery": r.battery,
+                    "battery_entity": r.battery_entity,
+                    "temperature_entity": r.temp_sensor,
+                    "valve_entity": r.valve_entity,
                     "windows": list(r.windows),
                     "slug": r.slug,
                 }
@@ -1044,6 +1243,8 @@ class HeatingCoordinator:
                 "humidity_entity": r.humidity_sensor,
                 "remote_entity": r.remote_entity,
                 "problem_since": r.problem_since.isoformat() if r.problem_since else None,
+                "battery_entities": list(r.battery_entities),
+                "problem_notified": list(r.problem_notified),
             }
         return data
 

@@ -42,6 +42,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_set_offset)
     websocket_api.async_register_command(hass, ws_copy_program)
     websocket_api.async_register_command(hass, ws_set_order)
+    websocket_api.async_register_command(hass, ws_reset_manual)
     websocket_api.async_register_command(hass, ws_config_get)
     websocket_api.async_register_command(hass, ws_options_set)
     websocket_api.async_register_command(hass, ws_subentry_save)
@@ -218,6 +219,22 @@ async def ws_set_order(
         connection.send_error(msg["id"], "not_loaded", "Heizung ist nicht geladen")
         return
     await coordinator.async_set_room_order(msg["order"])
+    connection.send_result(msg["id"], coordinator.as_dict())
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "heating_manager/reset_manual", vol.Required("room_id"): str}
+)
+@websocket_api.async_response
+async def ws_reset_manual(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """„Zurück zum Plan“ – darf jeder Benutzer."""
+    coordinator = _coordinator(hass)
+    if coordinator is None or msg["room_id"] not in coordinator.rooms:
+        connection.send_error(msg["id"], "not_found", "Raum nicht gefunden")
+        return
+    await coordinator.async_reset_manual(msg["room_id"])
     connection.send_result(msg["id"], coordinator.as_dict())
 
 

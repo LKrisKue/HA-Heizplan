@@ -19,7 +19,12 @@ Räume, Empfänger und Optionen werden dort eingerichtet, nicht mehr unter Gerä
   (Handy, optional nur wenn die Person zu Hause ist; Ruhezeit 22–7 Uhr).
 - **Raumwerte**: Ist-Temperatur und Feuchte vom Raumfühler, **Taupunkt**, **Ventilstellung**, Außenwerte,
   **Fernmessung** an/aus und **Offset** (einstellbar, mit Warnung bei Fernmessung + Offset ≠ 0).
-- **Problem-Melder**: Thermostat oder Raumfühler 10 min ohne Wert.
+- **Handänderung**: Wird die Solltemperatur am Thermostat oder in einer App geändert, hält die Heizung diesen
+  Wert – bis zum nächsten Planwechsel (Standard), 1/2/4 Stunden oder bis „Zurück zum Plan“. Anzeige mit Knopf
+  „Zurück zum Plan“; endet automatisch, wenn alle weg sind oder Urlaub beginnt.
+- **Störungen**: Thermostat oder Raumfühler 10 min ohne Wert, Batterie von Thermostat oder Raumfühler unter
+  20 % (einstellbar) – als Sensor, in der Übersicht und als Push an Empfänger mit der Hinweisart „Störungen“.
+- **Verlauf**: In der Raumansicht Ist, Soll, Ventilstellung und Fensterpausen der letzten 24 Stunden.
 - **Sommerpflege der Ventile** (optional): Mai–September mittwochs 11 Uhr für 3 min ganz öffnen.
 - **Respektiert Handeingriffe**: geschrieben wird nur, wenn sich der Planwert ändert; ein ausgeschaltetes
   Thermostat bleibt aus.

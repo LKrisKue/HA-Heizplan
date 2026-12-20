@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "heating_manager"
-VERSION = "1.0.3"
+VERSION = "1.1.0"
 
 STORAGE_VERSION = 1
 
@@ -35,6 +35,8 @@ CONF_NOTIFY_URL = "notify_url"
 CONF_OUTDOOR_HUMIDITY = "outdoor_humidity_entity"
 CONF_AIRING_AUTO = "airing_auto"  # Lüftdauer nach Außentemperatur statt fester Minuten
 CONF_VALVE_EXERCISE = "valve_exercise"  # Sommerpflege der Ventile
+CONF_MANUAL_HOLD = "manual_hold"  # wie lange ein Handwert gilt: next | keep | Minuten
+CONF_BATTERY_LOW = "battery_low"  # % – darunter Störung „Batterie schwach“
 
 DEFAULT_WINDOW_ALERT_MINUTES = 15
 DEFAULT_WINDOW_ALERT_BELOW = 10.0
@@ -45,6 +47,10 @@ DEFAULT_QUIET_END = "07:00:00"
 DEFAULT_NOTIFY_URL = "/lovelace/{room}"
 DEFAULT_AIRING_AUTO = True
 DEFAULT_VALVE_EXERCISE = False
+DEFAULT_MANUAL_HOLD = "next"
+MANUAL_HOLD_CHOICES = ["next", "60", "120", "240", "keep"]
+DEFAULT_BATTERY_LOW = 20
+MANUAL_GRACE_SECONDS = 120  # so lange nach dem Schreiben gilt eine Abweichung noch nicht als Handwert
 VALVE_EXERCISE_MONTHS = (5, 6, 7, 8, 9)  # nur außerhalb der Heizzeit
 VALVE_EXERCISE_WEEKDAY = 2  # Mittwoch
 VALVE_EXERCISE_START = (11, 0)
@@ -58,8 +64,8 @@ SUBENTRY_RECIPIENT = "recipient"
 CONF_NOTIFY_ACTION = "notify_action"  # z. B. notify.mobile_app_iphone_kris
 CONF_PERSON = "person_entity"
 CONF_ONLY_HOME = "only_when_home"
-CONF_ALERTS = "alerts"  # ["window", "humidity"]
-ALERT_TYPES = ["window", "humidity"]
+CONF_ALERTS = "alerts"  # ["window", "humidity", "problem"]
+ALERT_TYPES = ["window", "humidity", "problem"]
 CONF_NAME = "name"
 CONF_SLUG = "slug"
 CONF_CLIMATE = "climate_entity"

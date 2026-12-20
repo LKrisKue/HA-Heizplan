@@ -196,7 +196,8 @@
     "alerts": {
       "options": {
         "window": "Window open too long",
-        "humidity": "Humidity too high"
+        "humidity": "Humidity too high",
+        "problem": "Problems (device offline, low battery)"
       }
     }
   }

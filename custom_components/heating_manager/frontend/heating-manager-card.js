@@ -247,10 +247,10 @@ class HeatingCard extends HTMLElement {
       <div class="soll">
         <div class="stage" style="--c:${STAGE_COLOR[room.stage] || "var(--disabled-text-color)"}">
           <ha-icon icon="${STAGE_ICON[room.stage] || "mdi:thermostat"}"></ha-icon>
-          <span>${STAGE_LABEL[room.stage] || "–"}</span><b>${fmtTemp(room.target)}</b>
+          <span>${room.manual ? "Manuell" : STAGE_LABEL[room.stage] || "–"}</span><b>${fmtTemp(room.manual ? room.manual.target : room.target)}</b>
         </div>
         <div class="status ${statusCls}">${esc(status)}</div>
-        ${next}
+        ${room.manual ? `<button class="btn small" data-act="manual-reset">Zurück zum Plan (${fmtTemp(room.target)})</button>` : next}
       </div>
       <label class="toggle" title="Plan für diesen Raum an/aus">
         <input type="checkbox" id="active" ${room.active ? "checked" : ""}><span class="track"><span class="knob"></span></span>
@@ -485,6 +485,7 @@ class HeatingCard extends HTMLElement {
     );
     on($("#active"), "change", (e) => this._call({ type: "heating_manager/set_room", room_id: room.id, active: e.target.checked }));
     on($("#vac"), "change", (e) => this._call({ type: "heating_manager/set_vacation", active: e.target.checked }));
+    on($('[data-act="manual-reset"]'), "click", () => this._call({ type: "heating_manager/reset_manual", room_id: room.id }));
     on($('[data-act="settings"]'), "click", () => {
       this._settingsOpen = !this._settingsOpen;
       this._render();

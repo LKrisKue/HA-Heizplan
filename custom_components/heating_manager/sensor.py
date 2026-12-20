@@ -64,6 +64,9 @@ class StageSensor(HeatingEntity, SensorEntity):
             "offset_entity": room.offset_entity,
             "remote_measurement": room.remote_measurement,
             "school_holidays_weekend": room.school_weekend,
+            "manual_target": room.manual_target,
+            "manual_until": room.manual_until.isoformat() if room.manual_until else None,
+            "battery": room.battery,
         }
 
 

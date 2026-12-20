@@ -665,3 +665,130 @@ def test_no_valve_exercise_in_winter(env):
     clock["now"] = datetime(2026, 12, 16, 11, 1, tzinfo=TZ)  # Mittwoch im Dezember
     run(c.async_start())
     assert 30.0 not in temps_set(hass)
+
+
+# ---------------------------------------------------------------------- Handwert
+
+
+def _set_manual(hass, value):
+    hass.states.d["climate.bad"] = FakeState("heat", {"temperature": value})
+
+
+def test_manual_value_held_until_next_plan_change(env):
+    clock, hass, c = env
+    run(c.async_start())  # 06:00 Komfort 21
+    clock["now"] = datetime(2026, 6, 15, 6, 1, tzinfo=TZ)
+    _set_manual(hass, 23.0)
+    run(c._async_evaluate())
+    assert c.rooms["r1"].manual_target is None  # Schonfrist nach dem Schreiben
+    clock["now"] = datetime(2026, 6, 15, 6, 10, tzinfo=TZ)
+    run(c._async_evaluate())
+    room = c.rooms["r1"]
+    assert room.manual_target == 23.0 and room.manual_mode == "next"
+    assert c.as_dict()["rooms"][0]["manual"]["target"] == 23.0
+    clock["now"] = datetime(2026, 6, 15, 7, 0, tzinfo=TZ)
+    run(c._async_evaluate())
+    assert temps_set(hass) == [21.0]  # nicht überschrieben
+    clock["now"] = datetime(2026, 6, 15, 8, 0, tzinfo=TZ)  # Eco
+    run(c._async_evaluate())
+    assert temps_set(hass) == [21.0, 19.0]
+    assert c.rooms["r1"].manual_target is None
+
+
+def test_manual_with_fixed_duration(env):
+    clock, hass, c = env
+    c.entry.options = {**c.entry.data, "manual_hold": "120"}
+    run(c.async_start())
+    clock["now"] = datetime(2026, 6, 15, 6, 10, tzinfo=TZ)
+    _set_manual(hass, 23.0)
+    run(c._async_evaluate())
+    clock["now"] = datetime(2026, 6, 15, 8, 0, tzinfo=TZ)  # Plan wechselt, Handwert gilt noch
+    run(c._async_evaluate())
+    assert temps_set(hass) == [21.0]
+    clock["now"] = datetime(2026, 6, 15, 8, 10, tzinfo=TZ)
+    run(c._async_evaluate())
+    assert temps_set(hass) == [21.0, 19.0]
+
+
+def test_manual_keep_and_reset(env):
+    clock, hass, c = env
+    c.entry.options = {**c.entry.data, "manual_hold": "keep"}
+    run(c.async_start())
+    clock["now"] = datetime(2026, 6, 15, 6, 10, tzinfo=TZ)
+    _set_manual(hass, 22.5)
+    run(c._async_evaluate())
+    clock["now"] = datetime(2026, 6, 15, 12, 0, tzinfo=TZ)
+    run(c._async_evaluate())
+    assert temps_set(hass) == [21.0]
+    run(c.async_reset_manual("r1"))
+    assert temps_set(hass) == [21.0, 19.0]
+    assert c.rooms["r1"].manual_target is None
+
+
+def test_manual_rewritten_after_thermostat_outage_and_survives_restart(env):
+    clock, hass, c = env
+    run(c.async_start())
+    clock["now"] = datetime(2026, 6, 15, 6, 10, tzinfo=TZ)
+    _set_manual(hass, 23.0)
+    run(c._async_evaluate())
+    hass.states.d["climate.bad"] = FakeState("unavailable")
+    run(c._async_evaluate())
+    hass.states.d["climate.bad"] = FakeState("heat", {"temperature": 20.0})
+    run(c._async_evaluate())
+    assert temps_set(hass) == [21.0, 23.0]  # Handwert, nicht Plan
+    stored = c._serialize()["rooms"]["r1"]["manual"]
+    assert stored["target"] == 23.0
+
+
+def test_manual_ends_when_everyone_leaves(env):
+    clock, hass, c = env
+    run(c.async_start())
+    clock["now"] = datetime(2026, 6, 15, 6, 10, tzinfo=TZ)
+    _set_manual(hass, 23.0)
+    run(c._async_evaluate())
+    hass.states.d["person.a"] = FakeState("not_home")
+    run(c._async_evaluate())
+    clock["now"] = datetime(2026, 6, 15, 6, 45, tzinfo=TZ)
+    run(c._async_evaluate())
+    assert c.rooms["r1"].manual_target is None
+    assert temps_set(hass)[-1] == 19.0  # weg: höchstens Eco
+
+
+def test_setting_back_to_plan_value_ends_manual(env):
+    clock, hass, c = env
+    run(c.async_start())
+    clock["now"] = datetime(2026, 6, 15, 6, 10, tzinfo=TZ)
+    _set_manual(hass, 23.0)
+    run(c._async_evaluate())
+    _set_manual(hass, 21.0)
+    run(c._async_evaluate())
+    assert c.rooms["r1"].manual_target is None
+    assert temps_set(hass) == [21.0]
+
+
+# ---------------------------------------------------------------------- Batterie / Störungen
+
+
+def test_low_battery_is_problem_and_pushed_once(env):
+    clock, hass, c = env
+    c.entry.subentries["n1"] = FakeSub("Kris", {"notify_action": "notify.mobile_app_iphone_kris",
+        "alerts": ["problem"]}, "recipient")
+    c.entry.subentries["n2"] = FakeSub("Franzi", {"notify_action": "notify.mobile_app_iphone_franzi",
+        "alerts": ["window"]}, "recipient")
+    clock["now"] = datetime(2026, 6, 15, 9, 0, tzinfo=TZ)
+    run(c.async_start())
+    c.rooms["r1"].battery_entities = ("sensor.bad_heizung_batterie",)
+    hass.states.d["sensor.bad_heizung_batterie"] = FakeState("15", {})
+    run(c._async_evaluate())
+    assert c.rooms["r1"].battery == 15.0 and not c.rooms["r1"].problem
+    clock["now"] = datetime(2026, 6, 15, 9, 11, tzinfo=TZ)
+    run(c._async_evaluate())
+    run(c._async_evaluate())
+    pushes = [(s, d) for dom, s, d in hass.services.calls if dom == "notify"]
+    assert [s for s, _ in pushes] == ["mobile_app_iphone_kris"]
+    assert "Batterie schwach (15 %" in pushes[0][1]["message"]
+    assert c.as_dict()["rooms"][0]["problems"] == ["battery"]
+    # Batterie getauscht -> Störung weg, beim nächsten Mal wieder Push
+    hass.states.d["sensor.bad_heizung_batterie"] = FakeState("100", {})
+    run(c._async_evaluate())
+    assert not c.rooms["r1"].problem and c.rooms["r1"].problem_notified == ()
