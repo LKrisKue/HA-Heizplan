@@ -448,3 +448,19 @@ def test_window_delays_per_room(env):
     assert (saved["open_delay"], saved["close_delay"]) == (30, 10)
     d = c.as_dict()["rooms"][0]
     assert d["has_windows"] and d["window_open_delay"] == 30
+
+
+def test_room_order_is_stored_and_applied(env):
+    clock, hass, c = env
+    c.entry.subentries["r2"] = FakeSub("Küche", {"name": "Küche", "slug": "kitchen", "climate_entity": "climate.kueche"})
+    c.entry.subentries["r3"] = FakeSub("Arbeitszimmer", {"name": "Arbeitszimmer", "slug": "office", "climate_entity": "climate.az"})
+    hass.states.d["climate.kueche"] = FakeState("heat")
+    hass.states.d["climate.az"] = FakeState("heat")
+    run(c.async_start())
+    # ohne Reihenfolge: nach Name
+    assert [r["name"] for r in c.as_dict()["rooms"]] == ["Arbeitszimmer", "Bad", "Küche"]
+    run(c.async_set_room_order(["r2", "r1"]))  # unvollständig: Rest hinten
+    assert [r["id"] for r in c.as_dict()["rooms"]] == ["r2", "r1", "r3"]
+    assert c._serialize()["room_order"] == ["r2", "r1", "r3"]
+    run(c.async_set_room_order(["xx", "r3"]))  # Unbekannte ignorieren
+    assert [r["id"] for r in c.as_dict()["rooms"]][0] == "r3"

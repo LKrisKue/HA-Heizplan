@@ -4,7 +4,7 @@ Wochenpläne mit drei Stufen (**Komfort**, **Eco**, **Nacht**) pro Raum für Hei
 Feiertage gelten wie Sonntag. Enthalten sind außerdem Absenkung bei Abwesenheit, ein Urlaubsmodus,
 die Fensterpause und eine Wochenkarte zum Bearbeiten direkt im Dashboard.
 
-> **Status: 0.2.4, bisher nur mit Unit-Tests geprüft, noch nicht gegen ein echtes Home Assistant
+> **Status: 0.2.5, bisher nur mit Unit-Tests geprüft, noch nicht gegen ein echtes Home Assistant
 > gelaufen.** Zuerst einen Raum anbinden, beobachten, dann die anderen.
 
 ## Funktionen
@@ -115,6 +115,7 @@ Schreibvorgänge, Fensterpausen und Problemzustand aller Räume.
   in einen Feiertag hinein funktioniert nur mit einem Kalender.
 - Die Karte bearbeitet immer einen Tag (mit „Auch für“ auf weitere Tage kopierbar); Blöcke mit gleicher Stufe hintereinander werden zusammengefasst.
 - Der Wochenplan lässt sich in den Karten-Einstellungen auf andere Räume übernehmen.
+- Die Reihenfolge der Räume wird in den Karten-Einstellungen festgelegt (↑/↓) und gilt für alle Heizplan-Karten.
 - Kalender (Feiertage, Ferien) werden 9 Tage im Voraus gelesen.
 - Bearbeiten ist nur Administratoren erlaubt.
 

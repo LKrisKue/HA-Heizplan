@@ -9,7 +9,7 @@
  *   show_settings: true     # Bereich „Einstellungen“ anzeigen
  *   show_vacation: true     # Schalter „Urlaubsmodus“ anzeigen
  */
-const HP_VERSION = "0.2.4";
+const HP_VERSION = "0.2.5";
 const DAYS_ORDER = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 const DAY_LABEL = { mon: "Mo", tue: "Di", wed: "Mi", thu: "Do", fri: "Fr", sat: "Sa", sun: "So" };
 const DAY_LONG = { mon: "Montag", tue: "Dienstag", wed: "Mittwoch", thu: "Donnerstag", fri: "Freitag", sat: "Samstag", sun: "Sonntag" };
@@ -215,6 +215,7 @@ class HeizplanCard extends HTMLElement {
       .map(
         (r) => `<button class="tab ${r.id === room.id ? "on" : ""}" data-room="${r.id}" role="tab" aria-selected="${r.id === room.id}">
           <span class="dot" style="background:${STAGE_COLOR[r.stage] || "var(--disabled-text-color)"}"></span>${esc(r.name)}
+          ${has(r.current_temperature) ? `<span class="tt">${num(r.current_temperature)}°</span>` : ""}
           ${r.problem ? `<ha-icon class="tabwarn" icon="mdi:alert"></ha-icon>` : ""}</button>`
       )
       .join("")}</div>`;
@@ -399,11 +400,27 @@ class HeizplanCard extends HTMLElement {
              .join("")}
            <button class="btn small" data-act="copyrooms" ${this._copyRooms.size ? "" : "disabled"}>Übernehmen</button></div>`
         : "";
+      const allRooms = (this._data && this._data.rooms) || [];
+      const order =
+        allRooms.length > 1 && !(this._config && this._config.room)
+          ? `<div class="sub">Reihenfolge der Räume</div>
+             <div class="order">${allRooms
+               .map(
+                 (r, i) => `<div class="orow ${r.id === room.id ? "cur" : ""}">
+                   <span class="dot" style="background:${STAGE_COLOR[r.stage] || "var(--disabled-text-color)"}"></span>
+                   <span class="oname">${esc(r.name)}</span>
+                   <button class="icon" data-move="${r.id}" data-dir="-1" ${i === 0 ? "disabled" : ""} aria-label="${esc(r.name)} nach oben"><ha-icon icon="mdi:arrow-up"></ha-icon></button>
+                   <button class="icon" data-move="${r.id}" data-dir="1" ${i === allRooms.length - 1 ? "disabled" : ""} aria-label="${esc(r.name)} nach unten"><ha-icon icon="mdi:arrow-down"></ha-icon></button>
+                 </div>`
+               )
+               .join("")}</div>`
+          : "";
       inner = `<div class="settings">
         <div class="sub">Temperaturen</div>${temps}
         <div class="sub">Fensterpause</div>${windowPause}
         <div class="sub">Steuerung</div>${lead}${offset}
         ${copy}
+        ${order}
       </div>`;
     }
     return `<button class="expander" data-act="settings" aria-expanded="${open}">
@@ -488,6 +505,16 @@ class HeizplanCard extends HTMLElement {
           const v = Math.round(Math.min(mx, Math.max(mn, cur + st * dir)) * 100) / 100;
           this._call({ type: "heizplan/set_offset", room_id: room.id, value: v });
         }
+      })
+    );
+    $$("[data-move]").forEach((b) =>
+      on(b, "click", () => {
+        const ids = ((this._data && this._data.rooms) || []).map((r) => r.id);
+        const i = ids.indexOf(b.dataset.move);
+        const j = i + Number(b.dataset.dir);
+        if (i < 0 || j < 0 || j >= ids.length) return;
+        [ids[i], ids[j]] = [ids[j], ids[i]];
+        this._call({ type: "heizplan/set_order", order: ids });
       })
     );
     $$("[data-copyroom]").forEach((b) =>
@@ -582,9 +609,11 @@ class HeizplanCard extends HTMLElement {
       .chip.warn { background:color-mix(in srgb, var(--warning-color, #ffa600) 20%, transparent); }
       .empty { padding:24px 16px; text-align:center; line-height:1.6; }
 
-      .tabs { display:flex; gap:6px; padding:8px 16px 0; overflow-x:auto; scrollbar-width:none; }
-      .tab { display:inline-flex; align-items:center; gap:6px; flex:none; min-height:36px; border:1px solid var(--divider-color);
-             background:transparent; color:var(--primary-text-color); border-radius:999px; padding:0 14px; cursor:pointer; font:inherit; }
+      .tabs { display:flex; flex-wrap:wrap; gap:6px; padding:8px 16px 0; }
+      .tab { display:inline-flex; align-items:center; gap:6px; min-height:34px; border:1px solid var(--divider-color);
+             background:transparent; color:var(--primary-text-color); border-radius:999px; padding:0 12px; cursor:pointer; font:inherit; font-size:.92em; }
+      .tab .tt { color:var(--secondary-text-color); font-size:.88em; }
+      .tab.on .tt { color:inherit; opacity:.85; }
       .tab.on { background:var(--primary-color); color:var(--text-primary-color,#fff); border-color:var(--primary-color); }
       .tab .tabwarn { color:var(--warning-color,#ffa600); --mdc-icon-size:16px; }
       .tab.on .tabwarn { color:inherit; }
@@ -685,6 +714,12 @@ class HeizplanCard extends HTMLElement {
       .stepper .icon { background:var(--secondary-background-color); width:34px; height:34px; }
       .sval { min-width:72px; text-align:center; font-weight:500; font-variant-numeric:tabular-nums; }
       .sval small { font-weight:400; color:var(--secondary-text-color); }
+      .order { display:flex; flex-direction:column; gap:2px; }
+      .orow { display:flex; align-items:center; gap:8px; min-height:40px; padding:0 4px 0 8px; border-radius:8px; }
+      .orow.cur { background:var(--secondary-background-color); }
+      .oname { flex:1; }
+      .orow .icon { width:34px; height:34px; }
+      .icon[disabled] { opacity:.3; cursor:default; }
       .hint { font-size:.8em; color:var(--secondary-text-color); margin:-2px 0 6px; }
       .hint.warn { color:var(--warning-color,#ffa600); }
 

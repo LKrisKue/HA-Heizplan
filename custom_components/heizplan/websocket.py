@@ -29,6 +29,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_subscribe)
     websocket_api.async_register_command(hass, ws_set_offset)
     websocket_api.async_register_command(hass, ws_copy_program)
+    websocket_api.async_register_command(hass, ws_set_order)
 
 
 @websocket_api.websocket_command({vol.Required("type"): "heizplan/get"})
@@ -180,4 +181,20 @@ async def ws_copy_program(
         connection.send_error(msg["id"], "not_found", "Raum nicht gefunden")
         return
     await coordinator.async_copy_program(msg["source_room_id"], msg["target_room_ids"])
+    connection.send_result(msg["id"], coordinator.as_dict())
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {vol.Required("type"): "heizplan/set_order", vol.Required("order"): [str]}
+)
+@websocket_api.async_response
+async def ws_set_order(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    coordinator = _coordinator(hass)
+    if coordinator is None:
+        connection.send_error(msg["id"], "not_loaded", "Heizplan ist nicht geladen")
+        return
+    await coordinator.async_set_room_order(msg["order"])
     connection.send_result(msg["id"], coordinator.as_dict())

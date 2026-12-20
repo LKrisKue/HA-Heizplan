@@ -113,6 +113,7 @@ class HeizplanCoordinator:
             hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}"
         )
         self.rooms: dict[str, RoomRuntime] = {}
+        self.room_order: list[str] = []
         self.vacation_active = False
         self.vacation_until: date | None = None
         self.holidays: set[date] = set()
@@ -184,6 +185,7 @@ class HeizplanCoordinator:
         vac = stored.get("vacation", {})
         self.vacation_active = bool(vac.get("active", False))
         self.vacation_until = None  # seit 0.2.1 kein Enddatum mehr: an bis zum Ausschalten
+        self.room_order = list(stored.get("room_order", []))
 
         self.rooms = {}
         for subentry_id, sub in self.entry.subentries.items():
@@ -292,6 +294,7 @@ class HeizplanCoordinator:
                 "active": self.vacation_active,
                 "until": self.vacation_until.isoformat() if self.vacation_until else None,
             },
+            "room_order": self.room_order,
         }
 
     def _save(self) -> None:
@@ -443,7 +446,7 @@ class HeizplanCoordinator:
                     r.problems,
                     json.dumps(r.raw_program, sort_keys=True),
                 )
-                for r in self.rooms.values()
+                for r in self.ordered_rooms()
             ),
         )
         if snapshot != self._snapshot:
@@ -642,6 +645,22 @@ class HeizplanCoordinator:
         self._save()
         await self._async_evaluate()
 
+    def ordered_rooms(self) -> list[RoomRuntime]:
+        """Räume in der eingestellten Reihenfolge; neue Räume hinten, nach Name."""
+        pos = {rid: i for i, rid in enumerate(self.room_order)}
+        return sorted(
+            self.rooms.values(),
+            key=lambda r: (pos.get(r.room_id, len(pos)), r.name.lower()),
+        )
+
+    async def async_set_room_order(self, order: list[str]) -> None:
+        known = [rid for rid in order if rid in self.rooms]
+        rest = [r.room_id for r in self.ordered_rooms() if r.room_id not in known]
+        self.room_order = known + rest
+        self._save()
+        self._snapshot = None  # Abonnenten sofort benachrichtigen
+        await self._async_evaluate()
+
     async def async_set_offset(self, room_id: str, value: float) -> None:
         room = self.rooms[room_id]
         if not room.offset_entity:
@@ -707,7 +726,7 @@ class HeizplanCoordinator:
                     "problem": r.problem,
                     "problems": list(r.problems),
                 }
-                for r in self.rooms.values()
+                for r in self.ordered_rooms()
             ],
         }
 
