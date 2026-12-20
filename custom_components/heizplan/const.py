@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 DOMAIN = "heizplan"
-VERSION = "0.2.1"
+VERSION = "0.2.2"
 
 STORAGE_VERSION = 1
+
+# Präfix der Entity-IDs, z. B. sensor.heating_schedule_living_room_stage
+ENTITY_PREFIX = "heating_schedule"
+OLD_ENTITY_PREFIX = "heizplan"
 
 # Konfiguration (Haupteintrag / Optionen)
 CONF_HOLIDAY_ENTITY = "holiday_entity"

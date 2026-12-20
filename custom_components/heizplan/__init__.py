@@ -16,6 +16,7 @@ from homeassistant.helpers.typing import ConfigType
 
 from .const import DOMAIN, FRONTEND_URL, VERSION
 from .coordinator import HeizplanCoordinator
+from .migrate import migrate_entity_ids
 from .websocket import async_register_websocket
 
 _LOGGER = logging.getLogger(__name__)
@@ -58,6 +59,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: HeizplanConfigEntry) -> bool:
+    migrate_entity_ids(hass, entry.entry_id)
     coordinator = HeizplanCoordinator(hass, entry)
     await coordinator.async_start()
     entry.runtime_data = coordinator

@@ -4,7 +4,7 @@ Wochenpläne mit drei Stufen (**Komfort**, **Eco**, **Nacht**) pro Raum für Hei
 Feiertage gelten wie Sonntag. Enthalten sind außerdem Absenkung bei Abwesenheit, ein Urlaubsmodus,
 die Fensterpause und eine Wochenkarte zum Bearbeiten direkt im Dashboard.
 
-> **Status: 0.2.1, bisher nur mit Unit-Tests geprüft, noch nicht gegen ein echtes Home Assistant
+> **Status: 0.2.2, bisher nur mit Unit-Tests geprüft, noch nicht gegen ein echtes Home Assistant
 > gelaufen.** Zuerst einen Raum anbinden, beobachten, dann die anderen.
 
 ## Funktionen
@@ -25,7 +25,7 @@ die Fensterpause und eine Wochenkarte zum Bearbeiten direkt im Dashboard.
 - **Raumfühler, Offset, Fernmessung**: Ist-Temperatur und Feuchte vom Raumfühler, der Temperatur-Offset des Thermostats
   (in der Karte einstellbar) und ob die Fernmessung an ist, werden angezeigt. Offset und Fernmessung werden am Gerät
   des Thermostats automatisch gefunden. Ist die Fernmessung an und der Offset nicht 0, warnt die Karte.
-- **Problem-Melder** pro Raum: `binary_sensor.heizplan_<kennung>_problem` geht an, wenn das Thermostat oder der
+- **Problem-Melder** pro Raum: `binary_sensor.heating_schedule_<kennung>_problem` geht an, wenn das Thermostat oder der
   Raumfühler 10 Minuten keinen Wert liefert. Gut als Auslöser für eine Benachrichtigung.
 - **Nach Fensterpause und Geräteausfall** wird der Planwert einmal neu geschrieben.
 - **Respektiert Handeingriffe**: Die Solltemperatur wird nur geschrieben, wenn sich der Planwert ändert.
@@ -70,7 +70,7 @@ gleichzeitig. Die Fenstererkennung in der Eve-App bleibt aus. Der Temperatur-Off
 
 ## Entitäten
 
-Pro Raum (Entity-ID-Muster `<domain>.heizplan_<kennung>_<schlüssel>`):
+Pro Raum (Entity-ID-Muster `<domain>.heating_schedule_<kennung>_<schlüssel>`):
 
 | Schlüssel | Typ | Bedeutung |
 |---|---|---|
@@ -82,7 +82,10 @@ Pro Raum (Entity-ID-Muster `<domain>.heizplan_<kennung>_<schlüssel>`):
 | `temp_comfort`, `temp_eco`, `temp_night` | number | Temperaturen der Stufen |
 | `lead` | number | Vorheizen in Minuten |
 
-Übergreifend (`heizplan_global_…`): `vacation` (switch), `holiday_today` und `away` (binary_sensor).
+Übergreifend (`heating_schedule_global_…`): `vacation` (switch), `holiday_today` und `away` (binary_sensor).
+
+Bis Version 0.2.1 hießen die IDs `heizplan_…`. Beim ersten Start von 0.2.2 werden sie automatisch umbenannt
+(Verlauf bleibt erhalten); selbst vergebene IDs bleiben unberührt.
 
 Die Pläne selbst (Zeitblöcke) werden in der Karte bearbeitet und liegen im Home-Assistant-Speicher, sind also Teil von Backups.
 

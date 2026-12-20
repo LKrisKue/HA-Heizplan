@@ -45,7 +45,7 @@
             "offset_entity": "Temperatur-Offset (Zahl)"
           },
           "data_description": {
-            "slug": "Englisch, ohne Leerzeichen, z. B. bedroom. Daraus entstehen Entity-IDs wie sensor.heizplan_bedroom_stage. Leer lassen = aus dem Namen.",
+            "slug": "Englisch, ohne Leerzeichen, z. B. bedroom. Daraus entstehen Entity-IDs wie sensor.heating_schedule_bedroom_stage. Leer lassen = aus dem Namen.",
             "window_entities": "Optional. Offene Fenster pausieren die Heizung.",
             "temperature_entity": "Optional. Ist-Temperatur für Karte und Attribute, z. B. der Raumthermostat statt des Heizkörperthermostats. Die Regelung ändert sich dadurch nicht.",
             "humidity_entity": "Optional. Luftfeuchte für Karte und Attribute.",

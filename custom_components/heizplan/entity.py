@@ -6,7 +6,7 @@ from homeassistant.core import callback
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import Entity
 
-from .const import DOMAIN
+from .const import DOMAIN, ENTITY_PREFIX
 from .coordinator import HeizplanCoordinator, RoomRuntime
 
 
@@ -28,9 +28,9 @@ class HeizplanEntity(Entity):
         self._attr_translation_key = key
         scope = room.room_id if room else coordinator.entry.entry_id
         self._attr_unique_id = f"{scope}_{key}"
-        # Vorgeschlagene (englische) Entity-ID: heizplan_<kennung>_<schlüssel>
+        # Vorgeschlagene (englische) Entity-ID: heating_schedule_<kennung>_<schlüssel>
         slug = room.slug if room else "global"
-        self.entity_id = f"{platform}.heizplan_{slug}_{key}"
+        self.entity_id = f"{platform}.{ENTITY_PREFIX}_{slug}_{key}"
         if room:
             self._attr_device_info = DeviceInfo(
                 identifiers={(DOMAIN, room.room_id)},
