@@ -228,15 +228,25 @@ def test_away_after_delay_caps_to_eco(env):
     assert temps_set(hass)[-1] == 19.0
 
 
-def test_vacation_until_ends_next_day(env):
+def test_vacation_stays_on_until_turned_off(env):
     clock, hass, c = env
     run(c.async_start())
-    run(c.async_set_vacation(True, date(2026, 6, 15)))
+    run(c.async_set_vacation(True))
     assert temps_set(hass)[-1] == 19.0
-    clock["now"] = datetime(2026, 6, 16, 6, 0, tzinfo=TZ)
+    clock["now"] = datetime(2026, 6, 25, 6, 0, tzinfo=TZ)  # zehn Tage später
     run(c._async_evaluate())
-    assert not c.vacation_active
+    assert c.vacation_active
+    assert temps_set(hass)[-1] == 19.0
+    run(c.async_set_vacation(False))
     assert temps_set(hass)[-1] == 21.0
+
+
+def test_old_stored_vacation_date_is_dropped(env):
+    clock, hass, c = env
+    c._store.data = {"vacation": {"active": True, "until": "2026-06-10"}}
+    run(c.async_start())
+    assert c.vacation_active  # früher wäre er wegen des Datums ausgegangen
+    assert c.as_dict()["vacation"]["until"] is None
 
 
 def test_manual_off_is_respected(env):

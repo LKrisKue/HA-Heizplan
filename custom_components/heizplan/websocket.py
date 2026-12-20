@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import date
 from typing import Any
 
 import voluptuous as vol
@@ -99,7 +98,7 @@ async def ws_set_room(
     {
         vol.Required("type"): "heizplan/set_vacation",
         vol.Required("active"): bool,
-        vol.Optional("until"): vol.Any(None, str),
+        vol.Optional("until"): vol.Any(None, str),  # von alten Karten noch gesendet, wird ignoriert
     }
 )
 @websocket_api.async_response
@@ -110,14 +109,7 @@ async def ws_set_vacation(
     if coordinator is None:
         connection.send_error(msg["id"], "not_loaded", "Heizplan ist nicht geladen")
         return
-    until = None
-    if msg.get("until"):
-        try:
-            until = date.fromisoformat(msg["until"])
-        except ValueError:
-            connection.send_error(msg["id"], "invalid_date", "Ungültiges Datum")
-            return
-    await coordinator.async_set_vacation(msg["active"], until)
+    await coordinator.async_set_vacation(msg["active"])
     connection.send_result(msg["id"], coordinator.as_dict())
 
 

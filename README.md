@@ -4,7 +4,7 @@ Wochenpläne mit drei Stufen (**Komfort**, **Eco**, **Nacht**) pro Raum für Hei
 Feiertage gelten wie Sonntag. Enthalten sind außerdem Absenkung bei Abwesenheit, ein Urlaubsmodus,
 die Fensterpause und eine Wochenkarte zum Bearbeiten direkt im Dashboard.
 
-> **Status: 0.2.0, bisher nur mit Unit-Tests geprüft, noch nicht gegen ein echtes Home Assistant
+> **Status: 0.2.1, bisher nur mit Unit-Tests geprüft, noch nicht gegen ein echtes Home Assistant
 > gelaufen.** Zuerst einen Raum anbinden, beobachten, dann die anderen.
 
 ## Funktionen
@@ -16,7 +16,7 @@ die Fensterpause und eine Wochenkarte zum Bearbeiten direkt im Dashboard.
   Absenken passiert nie vorzeitig.
 - **Alle weg**: Sind alle gewählten Personen länger als die eingestellte Zeit nicht zu Hause, gilt höchstens Eco
   (Nacht bleibt Nacht).
-- **Urlaubsmodus**: alle Räume höchstens Eco, optional bis zu einem Datum (letzter Urlaubstag).
+- **Urlaubsmodus**: alle Räume höchstens Eco, bleibt an, bis er ausgeschaltet wird.
 - **Fensterpause**: Ein Fenster ist nach 2 Minuten offen und der Raum steht auf „Heizen“ → Thermostat aus.
   Alle Fenster 30 Sekunden zu → wieder „Heizen“, danach gilt sofort wieder der Plan.
   Anders als der bisherige Blueprint **überlebt die Pause einen Neustart** von Home Assistant.
@@ -48,8 +48,9 @@ Alternativ den Ordner `custom_components/heizplan` nach `/config/custom_componen
    Thermostat (`climate.*`) und optional Fensterkontakte. Pro Raum ein Eintrag.
    Optional außerdem ein Temperatur- und ein Feuchtefühler (z. B. der Raumthermostat): Sie werden nur
    angezeigt (Karte, Attribute von `stage`), an der Regelung ändern sie nichts. Nachträglich über „Raum ändern“.
-3. Karte ins Dashboard: `type: custom:heizplan-card` (wird mit der Integration automatisch geladen,
-   keine Ressource nötig). Optional: `title:` und `room:` (nur ein Raum).
+3. Karte ins Dashboard: in der Kartenauswahl „Heizplan“ (wird mit der Integration automatisch geladen,
+   keine Ressource nötig). Im visuellen Editor: Titel, Raum (leer = alle mit Reitern),
+   „Einstellungen anzeigen“, „Urlaubsmodus anzeigen“. In YAML: `title`, `room`, `show_settings`, `show_vacation`.
 
 Startplan pro Raum: Mo–Fr Nacht, 05:30 Komfort, 08:00 Eco, 16:00 Komfort, 22:00 Nacht; Sa/So 07:00–22:30 Komfort.
 Startwerte: Komfort 21 °C, Eco 19 °C, Nacht 17 °C, Vorheizen 30 min.
@@ -81,7 +82,7 @@ Pro Raum (Entity-ID-Muster `<domain>.heizplan_<kennung>_<schlüssel>`):
 | `temp_comfort`, `temp_eco`, `temp_night` | number | Temperaturen der Stufen |
 | `lead` | number | Vorheizen in Minuten |
 
-Übergreifend (`heizplan_global_…`): `vacation` (switch), `vacation_until` (date), `holiday_today` und `away` (binary_sensor).
+Übergreifend (`heizplan_global_…`): `vacation` (switch), `holiday_today` und `away` (binary_sensor).
 
 Die Pläne selbst (Zeitblöcke) werden in der Karte bearbeitet und liegen im Home-Assistant-Speicher, sind also Teil von Backups.
 
@@ -92,7 +93,7 @@ Schreibvorgänge, Fensterpausen und Problemzustand aller Räume.
 
 ## Dienste
 
-- `heizplan.set_vacation` (`active`, optional `until`)
+- `heizplan.set_vacation` (`active`)
 - `heizplan.apply_now` – schreibt die aktuellen Planwerte aller Räume sofort
 
 ## Bekannte Grenzen

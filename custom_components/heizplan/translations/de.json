@@ -139,11 +139,6 @@
         "name": "Vorheizen"
       }
     },
-    "date": {
-      "vacation_until": {
-        "name": "Urlaub bis"
-      }
-    },
     "binary_sensor": {
       "holiday_today": {
         "name": "Feiertag heute"
@@ -159,15 +154,11 @@
   "services": {
     "set_vacation": {
       "name": "Urlaubsmodus setzen",
-      "description": "Schaltet den Urlaubsmodus ein oder aus (alle Räume höchstens Eco).",
+      "description": "Schaltet den Urlaubsmodus ein oder aus (alle Räume höchstens Eco). Bleibt an, bis er ausgeschaltet wird.",
       "fields": {
         "active": {
           "name": "Aktiv",
           "description": "Urlaubsmodus ein oder aus."
-        },
-        "until": {
-          "name": "Bis",
-          "description": "Letzter Urlaubstag. Leer = bis zum Ausschalten."
         }
       }
     },

@@ -2,12 +2,14 @@
  * Läuft ohne Build-Schritt. Daten kommen über die WebSocket-Schnittstelle der Integration
  * (Abo: heizplan/subscribe, Änderungen erscheinen sofort).
  *
- * Konfiguration (alles optional):
+ * Konfiguration (alles optional, auch über den visuellen Editor):
  *   type: custom:heizplan-card
  *   title: Heizplan
- *   room: Wohnzimmer      # Name oder ID; ohne Angabe: alle Räume mit Auswahl
+ *   room: Wohnzimmer        # Name oder ID; ohne Angabe: alle Räume mit Auswahl
+ *   show_settings: true     # Bereich „Einstellungen“ anzeigen
+ *   show_vacation: true     # Schalter „Urlaubsmodus“ anzeigen
  */
-const HP_VERSION = "0.2.0";
+const HP_VERSION = "0.2.1";
 const DAYS_ORDER = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 const DAY_LABEL = { mon: "Mo", tue: "Di", wed: "Mi", thu: "Do", fri: "Fr", sat: "Sa", sun: "So" };
 const DAY_LONG = { mon: "Montag", tue: "Dienstag", wed: "Mittwoch", thu: "Donnerstag", fri: "Freitag", sat: "Samstag", sun: "Sonntag" };
@@ -78,6 +80,10 @@ class HeizplanCard extends HTMLElement {
 
   static getStubConfig() {
     return { title: "Heizplan" };
+  }
+
+  static getConfigElement() {
+    return document.createElement("heizplan-card-editor");
   }
 
   // ------------------------------------------------------------ Daten
@@ -350,6 +356,7 @@ class HeizplanCard extends HTMLElement {
   }
 
   _settings(room, rooms) {
+    if (this._config.show_settings === false) return "";
     const open = this._settingsOpen;
     let inner = "";
     if (open) {
@@ -387,10 +394,11 @@ class HeizplanCard extends HTMLElement {
   }
 
   _vacation(v) {
+    if (this._config.show_vacation === false) return "";
     return `<div class="vac">
       <label class="toggle"><input type="checkbox" id="vac" ${v.active ? "checked" : ""}><span class="track"><span class="knob"></span></span>
         <span class="tlabel"><ha-icon icon="mdi:palm-tree"></ha-icon>Urlaubsmodus</span></label>
-      <label class="until">bis <input type="date" id="vacuntil" value="${v.until || ""}"></label>
+      <span class="muted vhint">${v.active ? "aktiv bis zum Ausschalten · alle Räume höchstens Eco" : "alle Räume höchstens Eco"}</span>
     </div>`;
   }
 
@@ -431,11 +439,7 @@ class HeizplanCard extends HTMLElement {
       })
     );
     on($("#active"), "change", (e) => this._call({ type: "heizplan/set_room", room_id: room.id, active: e.target.checked }));
-    on($("#vac"), "change", (e) => {
-      const until = $("#vacuntil").value || null;
-      this._call({ type: "heizplan/set_vacation", active: e.target.checked, until: e.target.checked ? until : null });
-    });
-    on($("#vacuntil"), "change", (e) => this._call({ type: "heizplan/set_vacation", active: true, until: e.target.value || null }));
+    on($("#vac"), "change", (e) => this._call({ type: "heizplan/set_vacation", active: e.target.checked }));
     on($('[data-act="settings"]'), "click", () => {
       this._settingsOpen = !this._settingsOpen;
       this._render();
@@ -659,8 +663,7 @@ class HeizplanCard extends HTMLElement {
       .hint.warn { color:var(--warning-color,#ffa600); }
 
       .vac { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; padding:12px 16px; border-top:1px solid var(--divider-color); }
-      .until { display:inline-flex; align-items:center; gap:6px; font-size:.9em; color:var(--secondary-text-color); }
-      .until input { font:inherit; padding:6px 8px; border-radius:8px; border:1px solid var(--divider-color); background:var(--card-background-color); color:var(--primary-text-color); }
+      .vhint { font-size:.82em; }
       .err { display:flex; align-items:center; gap:6px; color:var(--error-color,#db4437); padding:0 16px 12px; font-size:.9em; }
 
       @container (max-width: 440px) {
@@ -676,7 +679,89 @@ class HeizplanCard extends HTMLElement {
   }
 }
 
+class HeizplanCardEditor extends HTMLElement {
+  setConfig(config) {
+    this._config = { ...config };
+    this._render();
+  }
+
+  set hass(hass) {
+    const first = !this._hass;
+    this._hass = hass;
+    if (this._form) this._form.hass = hass;
+    if (first) this._loadRooms();
+  }
+
+  async _loadRooms() {
+    try {
+      const data = await this._hass.callWS({ type: "heizplan/get" });
+      this._rooms = (data.rooms || []).map((r) => ({ value: r.name, label: r.name }));
+    } catch (e) {
+      this._rooms = [];
+    }
+    this._render();
+  }
+
+  _schema() {
+    return [
+      { name: "title", selector: { text: {} } },
+      {
+        name: "room",
+        selector: {
+          select: {
+            mode: "dropdown",
+            options: [{ value: "", label: "Alle Räume (mit Auswahl)" }, ...(this._rooms || [])],
+          },
+        },
+      },
+      {
+        type: "grid",
+        name: "",
+        schema: [
+          { name: "show_settings", selector: { boolean: {} } },
+          { name: "show_vacation", selector: { boolean: {} } },
+        ],
+      },
+    ];
+  }
+
+  _render() {
+    if (!this._config) return;
+    if (!this._form) {
+      this._form = document.createElement("ha-form");
+      this._form.computeLabel = (s) =>
+        ({
+          title: "Titel",
+          room: "Raum",
+          show_settings: "Einstellungen anzeigen",
+          show_vacation: "Urlaubsmodus anzeigen",
+        }[s.name] || s.name);
+      this._form.computeHelper = (s) =>
+        ({ room: "Ohne Auswahl zeigt die Karte alle Räume mit Reitern." }[s.name] || "");
+      this._form.addEventListener("value-changed", (ev) => {
+        const cfg = { ...this._config, ...ev.detail.value };
+        if (!cfg.room) delete cfg.room;
+        if (!cfg.title) delete cfg.title;
+        if (cfg.show_settings !== false) delete cfg.show_settings;
+        if (cfg.show_vacation !== false) delete cfg.show_vacation;
+        this._config = cfg;
+        this.dispatchEvent(new CustomEvent("config-changed", { detail: { config: cfg }, bubbles: true, composed: true }));
+      });
+      this.appendChild(this._form);
+    }
+    this._form.hass = this._hass;
+    this._form.schema = this._schema();
+    this._form.data = {
+      show_settings: true,
+      show_vacation: true,
+      room: "",
+      ...this._config,
+    };
+  }
+}
+
 if (!customElements.get("heizplan-card")) customElements.define("heizplan-card", HeizplanCard);
+if (!customElements.get("heizplan-card-editor")) customElements.define("heizplan-card-editor", HeizplanCardEditor);
 window.customCards = window.customCards || [];
 if (!window.customCards.some((c) => c.type === "heizplan-card")) {
   window.customCards.push({

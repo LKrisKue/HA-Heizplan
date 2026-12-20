@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import date
 import logging
 import pathlib
 
@@ -21,7 +20,7 @@ from .websocket import async_register_websocket
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS = ["binary_sensor", "date", "number", "sensor", "switch"]
+PLATFORMS = ["binary_sensor", "number", "sensor", "switch"]
 
 type HeizplanConfigEntry = ConfigEntry[HeizplanCoordinator]
 
@@ -29,7 +28,7 @@ SERVICE_SET_VACATION = "set_vacation"
 SERVICE_APPLY_NOW = "apply_now"
 
 SET_VACATION_SCHEMA = vol.Schema(
-    {vol.Required("active"): cv.boolean, vol.Optional("until"): cv.date}
+    {vol.Required("active"): cv.boolean}
 )
 
 
@@ -48,8 +47,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async_register_websocket(hass)
 
     async def set_vacation(call: ServiceCall) -> None:
-        until: date | None = call.data.get("until")
-        await _coordinator(hass).async_set_vacation(call.data["active"], until)
+        await _coordinator(hass).async_set_vacation(call.data["active"])
 
     async def apply_now(call: ServiceCall) -> None:
         await _coordinator(hass).async_apply_now()

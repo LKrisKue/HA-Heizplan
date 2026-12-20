@@ -116,11 +116,6 @@
         "name": "Preheat"
       }
     },
-    "date": {
-      "vacation_until": {
-        "name": "Vacation until"
-      }
-    },
     "binary_sensor": {
       "holiday_today": {
         "name": "Holiday today"
@@ -136,15 +131,11 @@
   "services": {
     "set_vacation": {
       "name": "Set vacation mode",
-      "description": "Turns vacation mode on or off (all rooms at most Eco).",
+      "description": "Turns vacation mode on or off (all rooms at most Eco). Stays on until turned off.",
       "fields": {
         "active": {
           "name": "Active",
           "description": "Vacation mode on or off."
-        },
-        "until": {
-          "name": "Until",
-          "description": "Last vacation day. Empty = until turned off."
         }
       }
     },

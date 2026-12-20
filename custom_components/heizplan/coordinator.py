@@ -181,8 +181,7 @@ class HeizplanCoordinator:
         stored_rooms: dict[str, Any] = stored.get("rooms", {})
         vac = stored.get("vacation", {})
         self.vacation_active = bool(vac.get("active", False))
-        until = vac.get("until")
-        self.vacation_until = date.fromisoformat(until) if until else None
+        self.vacation_until = None  # seit 0.2.1 kein Enddatum mehr: an bis zum Ausschalten
 
         self.rooms = {}
         for subentry_id, sub in self.entry.subentries.items():
@@ -406,11 +405,6 @@ class HeizplanCoordinator:
         self._holiday_for_binary()
         self.holiday_today = now.date() in self.holidays
         self.school_today = now.date() in self.school_days
-
-        if self.vacation_active and self.vacation_until and now.date() > self.vacation_until:
-            self.vacation_active = False
-            self.vacation_until = None
-            self._save()
 
         self.away = self._compute_away(now)
 
@@ -641,9 +635,10 @@ class HeizplanCoordinator:
         )
         await self._async_evaluate()
 
-    async def async_set_vacation(self, active: bool, until: date | None = None) -> None:
+    async def async_set_vacation(self, active: bool) -> None:
+        """Urlaubsmodus bleibt an, bis er ausgeschaltet wird."""
         self.vacation_active = active
-        self.vacation_until = until if active else None
+        self.vacation_until = None
         self._save()
         await self._async_evaluate()
 

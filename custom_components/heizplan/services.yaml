@@ -5,8 +5,4 @@ set_vacation:
       default: true
       selector:
         boolean:
-    until:
-      required: false
-      selector:
-        date:
 apply_now:
