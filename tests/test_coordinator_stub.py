@@ -922,3 +922,45 @@ def test_set_manual_to_plan_value_is_reset(env):
     run(c.async_set_manual("r1", target=21))
     assert c.rooms["r1"].manual_target is None
     assert temps_set(hass)[-1] == 21.0
+
+
+def test_own_write_seen_by_concurrent_evaluation_is_not_manual(env):
+    """22:00-Fall: Während des Schreibens meldet das Thermostat schon den neuen Wert und eine
+    zweite Auswertung läuft an – das darf kein Handwert werden."""
+    import asyncio
+
+    clock, hass, c = env
+    hass.states.d["climate.bad"] = FakeState("heat", {"temperature": 21.0})
+    run(c.async_start())  # 06:00 Komfort 21
+    clock["now"] = datetime(2026, 6, 15, 8, 0, tzinfo=TZ)  # Eco 19
+    orig = hass.services.async_call
+    tasks = []
+
+    async def call(domain, service, data, blocking=False, return_response=False):
+        if domain == "climate" and service == "set_temperature":
+            hass.states.d["climate.bad"] = FakeState("heat", {"temperature": data["temperature"]})
+            tasks.append(asyncio.ensure_future(c._async_evaluate()))  # Zustandsänderung löst Auswertung aus
+            await asyncio.sleep(0)
+        return await orig(domain, service, data, blocking, return_response)
+
+    hass.services.async_call = call
+
+    async def go():
+        await c._async_evaluate()
+        await asyncio.gather(*tasks)
+
+    run(go())
+    assert temps_set(hass)[-1] == 19.0
+    assert c.rooms["r1"].manual_target is None
+
+
+def test_reported_plan_value_never_becomes_manual(env):
+    clock, hass, c = env
+    run(c.async_start())  # schreibt 21
+    room = c.rooms["r1"]
+    room.last_applied = 23.0  # z. B. veralteter Speicherstand
+    room.last_written_at = None
+    hass.states.d["climate.bad"] = FakeState("heat", {"temperature": 21.0})
+    clock["now"] = datetime(2026, 6, 15, 6, 10, tzinfo=TZ)
+    run(c._async_evaluate())
+    assert room.manual_target is None and room.last_applied == 21.0

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
+import asyncio
 import json
 import logging
 import math
@@ -206,6 +207,9 @@ class HeatingCoordinator:
         self._listeners: list[Callable[[], None]] = []
         self._unsubs: list[Callable[[], None]] = []
         self._last_periodic_save: datetime | None = None
+        # Auswertungen nacheinander: sonst sieht eine zweite Auswertung den gerade geschriebenen
+        # Wert am Thermostat, bevor die erste ihn als geschrieben vermerkt hat (→ falscher Handwert)
+        self._eval_lock = asyncio.Lock()
         self._state_unsub: Callable[[], None] | None = None
         self._snapshot: Any = None
         self._running = False
@@ -663,6 +667,10 @@ class HeatingCoordinator:
         return frozenset(self.school_days) if room.school_weekend else NO_DAYS
 
     async def _async_evaluate(self, force: bool = False) -> None:
+        async with self._eval_lock:
+            await self._async_evaluate_locked(force)
+
+    async def _async_evaluate_locked(self, force: bool = False) -> None:
         if not self._running:
             return
         now = dt_util.now()
@@ -1079,6 +1087,7 @@ class HeatingCoordinator:
             return
         if room.retry_after and now < room.retry_after:
             return
+        room.last_written_at = now  # schon vor dem Schreiben: die Rückmeldung ist kein Handwert
         ok = await self._call_climate("set_temperature", room, {"temperature": target})
         if ok:
             room.last_applied = target
@@ -1121,6 +1130,9 @@ class HeatingCoordinator:
             return
         reported = float(raw)
         if abs(reported - room.last_applied) < 0.05:
+            return
+        if room.manual_target is None and plan is not None and abs(reported - plan) < 0.05:
+            room.last_applied = reported  # steht auf dem Planwert: das ist kein Handwert
             return
         # Von Hand zurück auf den Planwert gestellt
         if room.manual_target is not None and plan is not None and abs(reported - plan) < 0.05:

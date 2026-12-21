@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "heating_manager"
-VERSION = "1.4.0"
+VERSION = "1.4.1"
 
 STORAGE_VERSION = 1
 

@@ -2,7 +2,7 @@
  * Übersicht (Kacheln) → Raumseite (Ring, – / +, Schnellwahl, Wochenplan, Verlauf, Einrichtung)
  * und Einstellungen fürs ganze Haus. Läuft ohne Build-Schritt; Daten über die WebSocket-Schnittstelle.
  */
-const HM_VERSION = "1.4.0";
+const HM_VERSION = "1.4.1";
 const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 const WEEKDAYS = DAYS.slice(0, 5);
 const WEEKEND = ["sat", "sun"];
