@@ -80,7 +80,18 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     return True
 
 
+def _remove_retired_entities(hass: HomeAssistant, entry: HeatingConfigEntry) -> None:
+    """Entitäten früherer Versionen entfernen (bis 1.3: Stufe „Nacht“)."""
+    from homeassistant.helpers import entity_registry as er
+
+    reg = er.async_get(hass)
+    for ent in er.async_entries_for_config_entry(reg, entry.entry_id):
+        if ent.unique_id.endswith("_temp_night"):
+            reg.async_remove(ent.entity_id)
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: HeatingConfigEntry) -> bool:
+    _remove_retired_entities(hass, entry)
     coordinator = HeatingCoordinator(hass, entry)
     await coordinator.async_start()
     entry.runtime_data = coordinator

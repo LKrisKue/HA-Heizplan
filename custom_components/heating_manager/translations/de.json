@@ -148,8 +148,7 @@
         "name": "Stufe",
         "state": {
           "comfort": "Komfort",
-          "eco": "Eco",
-          "night": "Nacht"
+          "eco": "Eco"
         },
         "state_attributes": {}
       },
@@ -177,9 +176,6 @@
       },
       "temp_eco": {
         "name": "Eco"
-      },
-      "temp_night": {
-        "name": "Nacht"
       },
       "lead": {
         "name": "Vorheizen"

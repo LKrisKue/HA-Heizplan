@@ -9,10 +9,12 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from typing import Any
 
-STAGES = ("comfort", "eco", "night")
+STAGES = ("comfort", "eco")
+# Frühere Stufen und worauf sie beim Laden abgebildet werden (bis 1.3: „Nacht“)
+LEGACY_STAGES = {"night": "eco"}
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 
-DEFAULT_TEMPS: dict[str, float] = {"comfort": 21.0, "eco": 19.0, "night": 17.0}
+DEFAULT_TEMPS: dict[str, float] = {"comfort": 21.0, "eco": 19.0}
 
 # Programm intern: {"mon": [(minute_des_tages, stufe), ...], ...}
 Program = dict[str, list[tuple[int, str]]]
@@ -37,16 +39,16 @@ def format_hhmm(minute: int) -> str:
 def default_program() -> dict[str, list[dict[str, str]]]:
     """Startplan im Speicherformat (für JSON)."""
     workday = [
-        {"start": "00:00", "stage": "night"},
+        {"start": "00:00", "stage": "eco"},
         {"start": "05:30", "stage": "comfort"},
         {"start": "08:00", "stage": "eco"},
         {"start": "16:00", "stage": "comfort"},
-        {"start": "22:00", "stage": "night"},
+        {"start": "22:00", "stage": "eco"},
     ]
     weekend = [
-        {"start": "00:00", "stage": "night"},
+        {"start": "00:00", "stage": "eco"},
         {"start": "07:00", "stage": "comfort"},
-        {"start": "22:30", "stage": "night"},
+        {"start": "22:30", "stage": "eco"},
     ]
     return {
         "mon": list(workday),
@@ -79,7 +81,7 @@ def parse_program(raw: dict[str, Any]) -> Program:
             if not isinstance(block, dict):
                 raise ValueError(f"Ungültiger Block an {day}")
             start = parse_hhmm(block.get("start", ""))
-            stage = block.get("stage")
+            stage = LEGACY_STAGES.get(block.get("stage"), block.get("stage"))
             if stage not in STAGES:
                 raise ValueError(f"Ungültige Stufe {stage!r} an {day}")
             if start <= last:
@@ -149,7 +151,7 @@ def _hotter(a: str, b: str, temps: dict[str, float]) -> str:
 
 
 def cap_to_eco(stage: str, temps: dict[str, float]) -> str:
-    """Begrenzt eine Stufe auf höchstens Eco (Nacht bleibt Nacht, falls kühler)."""
+    """Begrenzt eine Stufe auf höchstens Eco."""
     return stage if temps[stage] <= temps["eco"] else "eco"
 
 

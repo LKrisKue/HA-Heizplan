@@ -1,18 +1,17 @@
 /* Heizung-Karte fürs Dashboard – im Stil des Menüpunkts „Heizung“.
  * Ohne Raum: kompakte Liste aller Räume (Ist, Soll, Zustand); Antippen öffnet die Raumseite.
- * Mit Raum: ein Raum mit – / + und Schnellwahl Komfort / Eco / Nacht bis zum nächsten Wechsel.
+ * Mit Raum: ein Raum mit – / + und Schnellwahl Komfort / Eco bis zum nächsten Wechsel.
  * Läuft ohne Build-Schritt. Daten über heating_manager/subscribe.
  *
  *   type: custom:heating-manager-card
  *   title: Heizung          # optional
  *   room: Wohnzimmer        # optional, Name oder ID
  */
-const HP_VERSION = "1.3.0";
-const STAGE_LABEL = { comfort: "Komfort", eco: "Eco", night: "Nacht" };
+const HP_VERSION = "1.4.0";
+const STAGE_LABEL = { comfort: "Komfort", eco: "Eco" };
 const STAGE_COLOR = {
   comfort: "var(--heating-manager-comfort, #E8701E)",
   eco: "var(--heating-manager-eco, #2F9E6E)",
-  night: "var(--heating-manager-night, #4F6BD8)",
 };
 const STATUS = {
   heat: ["#E8701E", "Heizt"], hold: ["#E8A33D", "Hält"], ok: ["#2F9E6E", "Erreicht"], wait: ["#6E7BB8", "Wartet"],
@@ -193,7 +192,7 @@ class HeatingCard extends HTMLElement {
     if (!r) return `<div class="msg">Raum „${esc(this._config.room)}“ nicht gefunden.</div>`;
     const t = has(this._soll) ? this._soll : this._target(r);
     const manual = has(this._soll) || !!r.manual;
-    const quick = ["comfort", "eco", "night"]
+    const quick = ["comfort", "eco"]
       .map((s) => `<button class="qs" style="--c:${STAGE_COLOR[s]}" data-act="quick:${s}">${STAGE_LABEL[s]}</button>`)
       .join("");
     return `<div class="one">
@@ -234,7 +233,7 @@ class HeatingCard extends HTMLElement {
       .val { text-align:center; } .val .ist { font-size:40px; font-weight:600; line-height:1; font-variant-numeric:tabular-nums; }
       .soll { font-size:13px; color:var(--secondary-text-color); margin-top:6px; } .soll b { color:var(--primary-text-color); }
       .reset { border:none; background:color-mix(in srgb, #7C5CD6 15%, transparent); color:color-mix(in srgb, #6A4BC4 65%, var(--primary-text-color)); border-radius:10px; min-height:38px; font-weight:600; }
-      .quick { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:8px; }
+      .quick { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px; }
       .qs { min-height:42px; border-radius:12px; border:1px solid var(--divider-color,#dadde3); background:var(--card-background-color,#fff); font-weight:600; }
       .qs:hover { border-color:var(--c); color:var(--c); }
     </style>`;

@@ -200,7 +200,7 @@ def test_holiday_from_calendar_uses_sunday_plan(env):
     run(c.async_start())
     assert c.holiday_today
     # Sonntagsplan: 06:00 noch Nacht
-    assert temps_set(hass) == [17.0]
+    assert temps_set(hass) == [19.0]
 
 
 def test_window_pause_and_resume(env):
@@ -398,7 +398,7 @@ def test_school_holidays_use_saturday_plan_only_for_opted_rooms(env):
     run(c.async_start())
     assert c.school_today
     # Montag 06:00 in den Ferien: Samstagsplan -> noch Nacht (17)
-    assert temps_set(hass) == [17.0]
+    assert temps_set(hass) == [19.0]
 
 
 def test_school_holidays_ignored_without_option(env):

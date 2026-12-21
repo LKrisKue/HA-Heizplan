@@ -17,7 +17,7 @@ sys.modules["heating_manager_logic"] = logic  # dataclasses braucht den Modulnam
 _spec.loader.exec_module(logic)
 
 TZ = timezone(timedelta(hours=1))
-TEMPS = {"comfort": 21.0, "eco": 19.0, "night": 17.0}
+TEMPS = {"comfort": 21.0, "eco": 19.0}
 
 
 def at(y, m, d, hh, mm=0):
@@ -34,7 +34,7 @@ def program():
 
 def test_default_program_is_valid(program):
     assert set(program) == set(logic.DAYS)
-    assert program["mon"][0] == (0, "night")
+    assert program["mon"][0] == (0, "eco")
 
 
 def test_first_block_must_start_at_midnight():
@@ -72,12 +72,12 @@ def test_missing_day():
 def test_adjacent_same_stage_merged():
     raw = logic.default_program()
     raw["mon"] = [
-        {"start": "00:00", "stage": "night"},
-        {"start": "06:00", "stage": "night"},
+        {"start": "00:00", "stage": "eco"},
+        {"start": "06:00", "stage": "eco"},
         {"start": "07:00", "stage": "comfort"},
     ]
     p = logic.parse_program(raw)
-    assert p["mon"] == [(0, "night"), (420, "comfort")]
+    assert p["mon"] == [(0, "eco"), (420, "comfort")]
 
 
 def test_roundtrip():
@@ -90,11 +90,11 @@ def test_roundtrip():
 
 def test_stage_workday(program):
     # Montag 15.06.2026
-    assert logic.stage_at(program, at(2026, 6, 15, 3), frozenset()) == "night"
+    assert logic.stage_at(program, at(2026, 6, 15, 3), frozenset()) == "eco"
     assert logic.stage_at(program, at(2026, 6, 15, 5, 30), frozenset()) == "comfort"
     assert logic.stage_at(program, at(2026, 6, 15, 12), frozenset()) == "eco"
     assert logic.stage_at(program, at(2026, 6, 15, 17), frozenset()) == "comfort"
-    assert logic.stage_at(program, at(2026, 6, 15, 23), frozenset()) == "night"
+    assert logic.stage_at(program, at(2026, 6, 15, 23), frozenset()) == "eco"
 
 
 def test_holiday_behaves_like_sunday(program):
@@ -103,7 +103,7 @@ def test_holiday_behaves_like_sunday(program):
     assert logic.stage_at(program, at(2026, 12, 25, 12), frozenset()) == "eco"
     # ... am Feiertag gilt Sonntag: 12:00 Komfort, 05:30 noch Nacht
     assert logic.stage_at(program, at(2026, 12, 25, 12), holiday) == "comfort"
-    assert logic.stage_at(program, at(2026, 12, 25, 5, 30), holiday) == "night"
+    assert logic.stage_at(program, at(2026, 12, 25, 5, 30), holiday) == "eco"
 
 
 def test_next_change(program):
@@ -116,8 +116,8 @@ def test_next_change(program):
 
 def test_next_change_skips_same_stage():
     raw = logic.default_program()
-    raw["mon"] = [{"start": "00:00", "stage": "night"}]
-    raw["tue"] = [{"start": "00:00", "stage": "night"}, {"start": "06:00", "stage": "comfort"}]
+    raw["mon"] = [{"start": "00:00", "stage": "eco"}]
+    raw["tue"] = [{"start": "00:00", "stage": "eco"}, {"start": "06:00", "stage": "comfort"}]
     p = logic.parse_program(raw)
     when, stage = logic.next_change(p, at(2026, 6, 15, 12), frozenset())
     assert when == at(2026, 6, 16, 6) and stage == "comfort"
@@ -134,7 +134,7 @@ def test_decide_plan(program):
 def test_decide_preheat(program):
     # Komfort beginnt 05:30; 45 Minuten Vorlauf -> ab 04:45 schon Komfort
     d = logic.decide(program, TEMPS, at(2026, 6, 15, 4, 44), frozenset(), lead_minutes=45)
-    assert d.stage == "night"
+    assert d.stage == "eco"
     d = logic.decide(program, TEMPS, at(2026, 6, 15, 4, 45), frozenset(), lead_minutes=45)
     assert d.stage == "comfort"
 
@@ -148,15 +148,14 @@ def test_preheat_does_not_lower_temperature(program):
 def test_preheat_across_midnight_uses_next_day_holiday(program):
     holiday = frozenset({date(2026, 12, 25)})  # Feiertag 25.12.: erst 07:00 Komfort
     d = logic.decide(program, TEMPS, at(2026, 12, 24, 23, 59), holiday, lead_minutes=60)
-    assert d.stage == "night"
+    assert d.stage == "eco"
 
 
 def test_decide_vacation_caps_to_eco(program):
     d = logic.decide(program, TEMPS, at(2026, 6, 15, 6), frozenset(), vacation=True)
     assert (d.stage, d.target, d.reason) == ("eco", 19.0, "vacation")
-    # Nacht bleibt Nacht (kühler als Eco)
     d = logic.decide(program, TEMPS, at(2026, 6, 15, 2), frozenset(), vacation=True)
-    assert (d.stage, d.reason) == ("night", "plan")
+    assert (d.stage, d.target) == ("eco", 19.0)
 
 
 def test_decide_away_caps_to_eco(program):
@@ -171,7 +170,7 @@ def test_vacation_wins_over_away(program):
 
 def test_room_with_eco_above_comfort_edge():
     # Sonderfall: ungewöhnliche Temperaturen verändern nichts an der Logik
-    temps = {"comfort": 20.0, "eco": 20.0, "night": 16.0}
+    temps = {"comfort": 20.0, "eco": 20.0}
     p = logic.parse_program(logic.default_program())
     d = logic.decide(p, temps, at(2026, 6, 15, 6), frozenset(), away=True)
     assert d.target == 20.0
@@ -240,4 +239,17 @@ def test_school_holiday_weekday_uses_saturday(program):
     # Wochenende bleibt wie es ist
     assert logic.day_key(date(2026, 6, 21), frozenset(), frozenset({date(2026, 6, 21)})) == "sun"
     d = logic.decide(program, TEMPS, at(2026, 6, 15, 6), frozenset(), school=school)
-    assert d.stage == "night"
+    assert d.stage == "eco"
+
+
+def test_legacy_night_stage_becomes_eco_and_merges():
+    raw = logic.default_program()
+    raw["mon"] = [
+        {"start": "00:00", "stage": "night"},
+        {"start": "07:00", "stage": "eco"},
+        {"start": "08:00", "stage": "comfort"},
+        {"start": "22:00", "stage": "night"},
+    ]
+    p = logic.parse_program(raw)
+    assert p["mon"] == [(0, "eco"), (480, "comfort"), (1320, "eco")]
+    assert logic.STAGES == ("comfort", "eco")

@@ -119,8 +119,7 @@
         "name": "Stage",
         "state": {
           "comfort": "Comfort",
-          "eco": "Eco",
-          "night": "Night"
+          "eco": "Eco"
         }
       },
       "target": {
@@ -147,9 +146,6 @@
       },
       "temp_eco": {
         "name": "Eco"
-      },
-      "temp_night": {
-        "name": "Night"
       },
       "lead": {
         "name": "Preheat"

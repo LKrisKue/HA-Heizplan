@@ -1,11 +1,11 @@
 # Heizung – Heizungs-Management für Home Assistant
 
-Wochenpläne mit drei Stufen (**Komfort**, **Eco**, **Nacht**) pro Raum für Heizkörperthermostate – mit eigenem
+Wochenpläne mit zwei Stufen (**Komfort** und **Eco**) pro Raum für Heizkörperthermostate – mit eigenem
 Menüpunkt **„Heizung“** in der Seitenleiste:
 
 - **Übersicht** – eine Kachel pro Raum: Ist, Soll, Zustand (Heizt, Hält, Erreicht, Wartet, Fenster offen …),
   Ventil, nächster Wechsel und Hinweise. Antippen öffnet die Raumseite.
-- **Raumseite** – Raumtemperatur mit **– / +** (Handwert), **Schnellwahl** Komfort / Eco / Nacht bis zum
+- **Raumseite** – Raumtemperatur mit **– / +** (Handwert), **Schnellwahl** Komfort / Eco bis zum
   nächsten Wechsel, Raumwerte und die Reiter **Wochenplan** (7 Balken, Übergänge ziehen, „Mo–Fr gleich“,
   „Sa–So gleich“), **Verlauf** (24 h) und **Einrichtung** (Thermostat, Fenster, Fühler, Temperaturen, Offset).
 - **Einstellungen** – nur noch fürs ganze Haus: Anwesenheit, Feiertage, Lüften, Empfänger, Räume.
@@ -15,12 +15,15 @@ Räume, Empfänger und Optionen werden dort eingerichtet, nicht unter Geräte & 
 
 ## Funktionen
 
+> Bis 1.3 gab es eine dritte Stufe „Nacht“. Ab 1.4 werden Nacht-Zeiten beim Start automatisch zu Eco, die
+> Entitäten `number.heating_manager_*_temp_night` entfallen.
+
 - **Wochenplan pro Raum** aus Zeitblöcken (Beginn + Stufe), eigene Temperaturen je Stufe, **Vorheizen**
   (eine wärmere Stufe beginnt X Minuten früher; abgesenkt wird nie vorzeitig).
 - **Feiertage wie Sonntag** (Kalender, z. B. `calendar.feiertage`, oder Binärsensor wie Workday),
   **Schulferien wie Samstag** in Räumen mit dieser Option (Kalender, z. B. `calendar.schulferien`).
 - **Alle weg** (gewählte Personen länger als X min nicht zu Hause) und **Urlaub** (bis zum Ausschalten):
-  höchstens Eco, Nacht bleibt Nacht.
+  höchstens Eco.
 - **Fensterpause** pro Raum: Fenster X s offen → Thermostat aus, alle Fenster Y s zu → wieder Heizen und
   Planwert neu schreiben. Überlebt einen Neustart.
 - **Lüften-Hinweise**: Fenster zu lange offen (Dauer nach Außentemperatur oder fest, nur bei Kälte) und
@@ -63,7 +66,7 @@ Pro Raum (`<domain>.heating_manager_<kennung>_<schlüssel>`):
 | `target` | sensor | Solltemperatur laut Plan |
 | `next_change` | sensor | nächster Wechsel |
 | `plan_active` | switch | Plan für diesen Raum an/aus |
-| `temp_comfort`, `temp_eco`, `temp_night` | number | Temperaturen der Stufen |
+| `temp_comfort`, `temp_eco` | number | Temperaturen der Stufen |
 | `lead` | number | Vorheizen (min) |
 | `window_open_delay`, `window_close_delay` | number | Fensterpause (s) |
 | `problem` | binary_sensor | Thermostat oder Raumfühler ohne Wert |
@@ -82,10 +85,10 @@ Pro Raum (`<domain>.heating_manager_<kennung>_<schlüssel>`):
 Zusätzlich zum Menüpunkt gibt es die Dashboard-Karte `type: custom:heating-manager-card`:
 
 - ohne `room`: Liste aller Räume mit Ist, Soll und Zustand; Antippen öffnet die Raumseite im Menüpunkt,
-- mit `room: Wohnzimmer`: ein Raum mit – / + und Schnellwahl Komfort / Eco / Nacht.
+- mit `room: Wohnzimmer`: ein Raum mit – / + und Schnellwahl Komfort / Eco.
 
-Optional `title`. Die Farben der Stufen lassen sich im Theme über `--heating-manager-comfort`, `-eco` und
-`-night` ändern.
+Optional `title`. Die Farben der Stufen lassen sich im Theme über `--heating-manager-comfort` und
+`--heating-manager-eco` ändern.
 
 ## Diagnose
 

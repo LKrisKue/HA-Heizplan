@@ -2,16 +2,16 @@
  * Übersicht (Kacheln) → Raumseite (Ring, – / +, Schnellwahl, Wochenplan, Verlauf, Einrichtung)
  * und Einstellungen fürs ganze Haus. Läuft ohne Build-Schritt; Daten über die WebSocket-Schnittstelle.
  */
-const HM_VERSION = "1.3.0";
+const HM_VERSION = "1.4.0";
 const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 const WEEKDAYS = DAYS.slice(0, 5);
 const WEEKEND = ["sat", "sun"];
 const DAY_SHORT = { mon: "Mo", tue: "Di", wed: "Mi", thu: "Do", fri: "Fr", sat: "Sa", sun: "So" };
 const DAY_LONG = { mon: "Montag", tue: "Dienstag", wed: "Mittwoch", thu: "Donnerstag", fri: "Freitag", sat: "Samstag", sun: "Sonntag" };
-const STAGES = ["comfort", "eco", "night"];
-const STAGE_LABEL = { comfort: "Komfort", eco: "Eco", night: "Nacht" };
+const STAGES = ["comfort", "eco"];
+const STAGE_LABEL = { comfort: "Komfort", eco: "Eco" };
 // Feste Stufenfarben – überall gleich
-const STAGE_COLOR = { comfort: "#E8701E", eco: "#2F9E6E", night: "#4F6BD8" };
+const STAGE_COLOR = { comfort: "#E8701E", eco: "#2F9E6E" };
 // Zustand: nur Punkt + Text
 const STATUS = {
   heat: { color: "#E8701E", label: "Heizt" },
@@ -1341,7 +1341,7 @@ class HeatingManagerPanel extends HTMLElement {
       .bs { font-size:12.5px; margin-top:2px; }
       .bar { height:6px; border-radius:3px; margin-top:8px; overflow:hidden; background:color-mix(in srgb, currentColor 18%, transparent); }
       .bar span { display:block; height:6px; background:currentColor; }
-      .quick { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:8px; }
+      .quick { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px; }
       .qs { min-height:44px; border-radius:12px; border:1px solid var(--divider-color,#dadde3); background:var(--card-background-color,#fff); font-weight:600; font-size:14px; }
       .qs.on { background:${"color-mix(in srgb, var(--c) 15%, var(--card-background-color,#fff))"}; border-color:var(--c); color:var(--c); }
       .hint { font-size:12px; color:var(--secondary-text-color); text-align:center; margin-top:-4px; }

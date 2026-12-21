@@ -244,7 +244,7 @@ async def ws_reset_manual(
         vol.Required("type"): "heating_manager/set_manual",
         vol.Required("room_id"): str,
         vol.Exclusive("target", "what"): vol.All(vol.Coerce(float), vol.Range(min=5, max=30)),
-        vol.Exclusive("stage", "what"): vol.In(["comfort", "eco", "night"]),
+        vol.Exclusive("stage", "what"): vol.In(list(STAGES)),
     }
 )
 @websocket_api.async_response

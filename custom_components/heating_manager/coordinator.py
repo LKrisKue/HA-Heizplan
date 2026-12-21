@@ -365,6 +365,7 @@ class HeatingCoordinator:
                 _LOGGER.warning("Gespeicherter Plan für %s ungültig (%s), nutze Standard", sub.title, err)
                 raw = default_program()
                 program = parse_program(raw)
+            raw = program_to_raw(program)  # alte Stufen (Nacht) gleich umgeschrieben
             temps = {s: float(saved.get("temps", {}).get(s, DEFAULT_TEMPS[s])) for s in STAGES}
             room = RoomRuntime(
                 room_id=subentry_id,

@@ -5,8 +5,7 @@
         "default": "mdi:thermostat",
         "state": {
           "comfort": "mdi:sofa",
-          "eco": "mdi:leaf",
-          "night": "mdi:weather-night"
+          "eco": "mdi:leaf"
         }
       },
       "target": {
@@ -39,9 +38,6 @@
       },
       "temp_eco": {
         "default": "mdi:leaf"
-      },
-      "temp_night": {
-        "default": "mdi:weather-night"
       },
       "lead": {
         "default": "mdi:timer-sand"
