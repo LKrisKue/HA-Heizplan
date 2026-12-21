@@ -1,8 +1,17 @@
 # Heizung – Heizungs-Management für Home Assistant
 
 Wochenpläne mit drei Stufen (**Komfort**, **Eco**, **Nacht**) pro Raum für Heizkörperthermostate – mit eigenem
-Menüpunkt **„Heizung“** in der Seitenleiste: Übersicht aller Räume, Wochenplan-Editor und alle Einstellungen.
-Räume, Empfänger und Optionen werden dort eingerichtet, nicht mehr unter Geräte & Dienste.
+Menüpunkt **„Heizung“** in der Seitenleiste:
+
+- **Übersicht** – eine Kachel pro Raum: Ist, Soll, Zustand (Heizt, Hält, Erreicht, Wartet, Fenster offen …),
+  Ventil, nächster Wechsel und Hinweise. Antippen öffnet die Raumseite.
+- **Raumseite** – Raumtemperatur mit **– / +** (Handwert), **Schnellwahl** Komfort / Eco / Nacht bis zum
+  nächsten Wechsel, Raumwerte und die Reiter **Wochenplan** (7 Balken, Übergänge ziehen, „Mo–Fr gleich“,
+  „Sa–So gleich“), **Verlauf** (24 h) und **Einrichtung** (Thermostat, Fenster, Fühler, Temperaturen, Offset).
+- **Einstellungen** – nur noch fürs ganze Haus: Anwesenheit, Feiertage, Lüften, Empfänger, Räume.
+- **Urlaub** als Schalter oben rechts.
+
+Räume, Empfänger und Optionen werden dort eingerichtet, nicht unter Geräte & Dienste.
 
 ## Funktionen
 
@@ -41,7 +50,7 @@ Räume, Empfänger und Optionen werden dort eingerichtet, nicht mehr unter Gerä
    `https://github.com/LKrisKue/ha-heating-manager` eintragen, Typ **Integration** → herunterladen.
 2. Home Assistant **neu starten**.
 3. **Einstellungen → Geräte & Dienste → Integration hinzufügen → Heizung**.
-4. In der Seitenleiste **Heizung** öffnen → **Einstellungen** → „+ Raum“. Wählt man das Thermostat, werden
+4. In der Seitenleiste **Heizung** öffnen → **Einstellungen** → **Räume** → „Raum hinzufügen“. Wählt man das Thermostat, werden
    Fensterkontakte und Raumfühler aus demselben Bereich vorgeschlagen.
 
 ## Entitäten
@@ -70,7 +79,13 @@ Pro Raum (`<domain>.heating_manager_<kennung>_<schlüssel>`):
 
 ## Karte
 
-Zusätzlich zum Menüpunkt gibt es die Dashboard-Karte `type: custom:heating-manager-card`.
+Zusätzlich zum Menüpunkt gibt es die Dashboard-Karte `type: custom:heating-manager-card`:
+
+- ohne `room`: Liste aller Räume mit Ist, Soll und Zustand; Antippen öffnet die Raumseite im Menüpunkt,
+- mit `room: Wohnzimmer`: ein Raum mit – / + und Schnellwahl Komfort / Eco / Nacht.
+
+Optional `title`. Die Farben der Stufen lassen sich im Theme über `--heating-manager-comfort`, `-eco` und
+`-night` ändern.
 
 ## Diagnose
 

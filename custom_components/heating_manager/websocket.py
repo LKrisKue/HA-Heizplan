@@ -43,6 +43,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_copy_program)
     websocket_api.async_register_command(hass, ws_set_order)
     websocket_api.async_register_command(hass, ws_reset_manual)
+    websocket_api.async_register_command(hass, ws_set_manual)
     websocket_api.async_register_command(hass, ws_config_get)
     websocket_api.async_register_command(hass, ws_options_set)
     websocket_api.async_register_command(hass, ws_subentry_save)
@@ -235,6 +236,30 @@ async def ws_reset_manual(
         connection.send_error(msg["id"], "not_found", "Raum nicht gefunden")
         return
     await coordinator.async_reset_manual(msg["room_id"])
+    connection.send_result(msg["id"], coordinator.as_dict())
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "heating_manager/set_manual",
+        vol.Required("room_id"): str,
+        vol.Exclusive("target", "what"): vol.All(vol.Coerce(float), vol.Range(min=5, max=30)),
+        vol.Exclusive("stage", "what"): vol.In(["comfort", "eco", "night"]),
+    }
+)
+@websocket_api.async_response
+async def ws_set_manual(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Solltemperatur von Hand (– / +) oder Stufe bis zum nächsten Wechsel – darf jeder Benutzer."""
+    coordinator = _coordinator(hass)
+    if coordinator is None or msg["room_id"] not in coordinator.rooms:
+        connection.send_error(msg["id"], "not_found", "Raum nicht gefunden")
+        return
+    if "target" not in msg and "stage" not in msg:
+        connection.send_error(msg["id"], "invalid_format", "target oder stage angeben")
+        return
+    await coordinator.async_set_manual(msg["room_id"], target=msg.get("target"), stage=msg.get("stage"))
     connection.send_result(msg["id"], coordinator.as_dict())
 
 

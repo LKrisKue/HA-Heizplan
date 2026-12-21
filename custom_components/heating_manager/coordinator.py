@@ -1144,6 +1144,37 @@ class HeatingCoordinator:
         _LOGGER.debug("%s: Handwert %.1f °C erkannt (%s)", room.name, reported, room.manual_mode)
         self._save()
 
+    async def async_set_manual(self, room_id: str, target: float | None = None, stage: str | None = None) -> None:
+        """Handwert aus der Oberfläche: feste Temperatur (gilt wie eingestellt) oder Stufe bis zum nächsten Wechsel."""
+        room = self.rooms[room_id]
+        if stage is not None:
+            target = float(room.temps[stage])
+            mode = "next"
+        else:
+            mode = self.manual_hold
+        if target is None:
+            raise ValueError("target oder stage nötig")
+        target = round(max(5.0, min(30.0, float(target))) * 2) / 2
+        now = dt_util.now()
+        plan = room.decision.target if room.decision else None
+        if plan is not None and abs(target - plan) < 0.05 and not (self.vacation_active or self.away):
+            # Planwert gewählt: das ist „zurück zum Plan“
+            await self.async_reset_manual(room_id)
+            return
+        room.manual_target = target
+        room.manual_since = now
+        room.manual_mode = mode
+        room.manual_plan_target = plan
+        room.manual_until = None
+        if mode not in ("next", "keep"):
+            try:
+                room.manual_until = now + timedelta(minutes=int(mode))
+            except ValueError:
+                room.manual_mode = "next"
+        room.last_applied = None  # gleich schreiben
+        self._save()
+        await self._async_evaluate()
+
     async def async_reset_manual(self, room_id: str) -> None:
         """„Zurück zum Plan“."""
         room = self.rooms[room_id]

@@ -894,3 +894,31 @@ def test_calendars_loaded_after_home_assistant_started(env):
     hass.state = sys.modules["homeassistant.core"].CoreState.running
     run(listeners["homeassistant_started"](None))
     assert any(dom == "calendar" for dom, s, d in hass.services.calls)
+
+
+# ---------------------------------------------------------------------- Handwert aus der Oberfläche
+
+
+def test_set_manual_from_panel_and_quick_stage(env):
+    clock, hass, c = env
+    run(c.async_start())  # 06:00 Komfort 21
+    run(c.async_set_manual("r1", target=22.5))
+    room = c.rooms["r1"]
+    assert room.manual_target == 22.5 and room.manual_mode == "next"
+    assert temps_set(hass)[-1] == 22.5
+    # Schnellwahl Eco bis zum nächsten Wechsel
+    run(c.async_set_manual("r1", stage="eco"))
+    assert room.manual_target == 19 and temps_set(hass)[-1] == 19.0
+    # nächster Planwechsel 08:00 (Eco) -> Planwert gleich, Handwert endet
+    clock["now"] = datetime(2026, 6, 15, 8, 0, tzinfo=TZ)
+    run(c._async_evaluate())
+    assert room.manual_target is None
+
+
+def test_set_manual_to_plan_value_is_reset(env):
+    clock, hass, c = env
+    run(c.async_start())
+    run(c.async_set_manual("r1", target=23))
+    run(c.async_set_manual("r1", target=21))
+    assert c.rooms["r1"].manual_target is None
+    assert temps_set(hass)[-1] == 21.0
