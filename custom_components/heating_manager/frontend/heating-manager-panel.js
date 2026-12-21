@@ -2,7 +2,7 @@
  * Übersicht, Räume mit Wochenplan, Einstellungen (Räume, Empfänger, Optionen).
  * Läuft ohne Build-Schritt; Daten über die WebSocket-Schnittstelle der Integration.
  */
-const HM_VERSION = "1.2.0";
+const HM_VERSION = "1.2.1";
 const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 const DAY_SHORT = { mon: "Mo", tue: "Di", wed: "Mi", thu: "Do", fri: "Fr", sat: "Sa", sun: "So" };
 const DAY_LONG = { mon: "Montag", tue: "Dienstag", wed: "Mittwoch", thu: "Donnerstag", fri: "Freitag", sat: "Samstag", sun: "Sonntag" };
@@ -180,7 +180,7 @@ class HeatingManagerPanel extends HTMLElement {
     if (!d) {
       $("summary").textContent = "";
       $("outside").innerHTML = "";
-      $("main").innerHTML = `<div class="empty">${esc(this._error || "Lade …")}</div>`;
+      this._setMain(`<div class="empty">${esc(this._error || "Lade …")}</div>`);
       return;
     }
     const rooms = d.rooms;
@@ -196,7 +196,66 @@ class HeatingManagerPanel extends HTMLElement {
     else if (this._view === "overview") body = this._overview();
     else if (this._view === "room") body = this._roomView();
     else body = this._settings();
-    $("main").innerHTML = `${this._error ? `<div class="err"><ha-icon icon="mdi:alert-circle-outline"></ha-icon>${esc(this._error)}</div>` : ""}${body}`;
+    this._setMain(`${this._error ? `<div class="err"><ha-icon icon="mdi:alert-circle-outline"></ha-icon>${esc(this._error)}</div>` : ""}${body}`);
+  }
+
+  // Das Element, das die Seite scrollt (in Home Assistant liegt es außerhalb des Panels).
+  _scroller() {
+    let el = this;
+    for (let i = 0; i < 40 && el; i++) {
+      el = el.parentNode || el.host;
+      if (!el || el === document) break;
+      if (el.nodeType === 1) {
+        const oy = getComputedStyle(el).overflowY;
+        if ((oy === "auto" || oy === "scroll" || oy === "overlay") && el.scrollHeight > el.clientHeight) return el;
+      }
+    }
+    return document.scrollingElement || document.documentElement;
+  }
+
+  // Inhalt tauschen, ohne dass die Seite nach oben springt: Scrollposition, Höhe und Fokus bleiben,
+  // solange dieselbe Ansicht offen ist. Kurzzeitige Platzhalter (z. B. während die Integration nach
+  // dem Speichern neu lädt) halten die alte Höhe, bis der Inhalt wieder da ist.
+  _setMain(html) {
+    const main = this.shadowRoot.getElementById("main");
+    const key = `${this._view}|${this._stab}|${this._roomId}`;
+    const same = key === this._mainKey;
+    this._mainKey = key;
+    if (!same) {
+      this._keepTop = null;
+      main.style.minHeight = "";
+      main.innerHTML = html;
+      return;
+    }
+    const sc = this._scroller();
+    const top = this._keepTop != null ? this._keepTop : sc ? sc.scrollTop : 0;
+    const act = this.shadowRoot.activeElement;
+    const focus = act && main.contains(act)
+      ? { sel: act.getAttribute("data-field") ? `[data-field="${act.getAttribute("data-field")}"]` : act.getAttribute("data-act") ? `[data-act="${act.getAttribute("data-act")}"]` : null,
+          start: act.selectionStart, end: act.selectionEnd }
+      : null;
+    main.style.minHeight = `${Math.max(main.offsetHeight, parseFloat(main.style.minHeight) || 0)}px`;
+    main.innerHTML = html;
+    const placeholder = !!main.querySelector(".empty");
+    if (sc) sc.scrollTop = top;
+    if (placeholder) {
+      this._keepTop = top;
+    } else {
+      this._keepTop = null;
+      main.style.minHeight = "";
+      if (sc && Math.abs(sc.scrollTop - top) > 1) sc.scrollTop = top;
+    }
+    if (focus && focus.sel) {
+      const el = main.querySelector(focus.sel);
+      if (el) {
+        el.focus({ preventScroll: true });
+        try {
+          if (focus.start != null && el.setSelectionRange) el.setSelectionRange(focus.start, focus.end);
+        } catch (e) {
+          /* Feldtyp ohne Auswahl */
+        }
+      }
+    }
   }
 
   _noRooms() {
