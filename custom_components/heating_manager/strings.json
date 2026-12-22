@@ -181,7 +181,7 @@
   "services": {
     "set_vacation": {
       "name": "Set vacation mode",
-      "description": "Turns vacation mode on or off (all rooms at most Eco). Stays on until turned off.",
+      "description": "Turns vacation mode on or off (all rooms use the vacation temperature from the settings). Stays on until turned off.",
       "fields": {
         "active": {
           "name": "Active",

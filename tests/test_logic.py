@@ -253,3 +253,11 @@ def test_legacy_night_stage_becomes_eco_and_merges():
     p = logic.parse_program(raw)
     assert p["mon"] == [(0, "eco"), (480, "comfort"), (1320, "eco")]
     assert logic.STAGES == ("comfort", "eco")
+
+
+def test_decide_vacation_temperature_applies_to_every_stage(program):
+    for hour in (2, 6, 17):
+        d = logic.decide(program, TEMPS, at(2026, 6, 15, hour), frozenset(), vacation=True, away=True, vacation_temp=15.0)
+        assert (d.target, d.reason) == (15.0, "vacation")
+    d = logic.decide(program, TEMPS, at(2026, 6, 15, 6), frozenset(), vacation_temp=15.0)
+    assert d.reason == "plan" and d.target == TEMPS[d.stage]

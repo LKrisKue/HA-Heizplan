@@ -173,17 +173,22 @@ def decide(
     vacation: bool = False,
     away: bool = False,
     school: Days = NO_DAYS,
+    vacation_temp: float | None = None,
 ) -> Decision:
     """Bestimmt Stufe und Solltemperatur.
 
     Vorheizen: Beginnt in `lead_minutes` Minuten eine wärmere Stufe, gilt sie schon jetzt.
-    Urlaub und Abwesenheit begrenzen auf höchstens Eco.
+    Urlaub: feste Urlaubstemperatur für alle Räume (ohne sie höchstens Eco).
+    Abwesenheit begrenzt auf höchstens Eco.
     """
     now_stage = stage_at(program, now, holidays, school)
     planned = now_stage
     if lead_minutes > 0:
         ahead = stage_at(program, now + timedelta(minutes=lead_minutes), holidays, school)
         planned = _hotter(now_stage, ahead, temps)
+    if vacation and vacation_temp is not None:
+        stage = cap_to_eco(planned, temps)
+        return Decision(stage=stage, target=float(vacation_temp), planned_stage=planned, reason="vacation")
     if vacation:
         stage, reason = cap_to_eco(planned, temps), "vacation"
     elif away:

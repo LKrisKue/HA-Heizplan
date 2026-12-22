@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "heating_manager"
-VERSION = "1.4.1"
+VERSION = "1.5.0"
 
 STORAGE_VERSION = 1
 
@@ -37,6 +37,7 @@ CONF_AIRING_AUTO = "airing_auto"  # Lüftdauer nach Außentemperatur statt feste
 CONF_VALVE_EXERCISE = "valve_exercise"  # Sommerpflege der Ventile
 CONF_MANUAL_HOLD = "manual_hold"  # wie lange ein Handwert gilt: next | keep | Minuten
 CONF_BATTERY_LOW = "battery_low"  # % – darunter Störung „Batterie schwach“
+CONF_VACATION_TEMP = "vacation_temp"  # °C – gilt im Urlaub in allen Räumen
 
 DEFAULT_WINDOW_ALERT_MINUTES = 15
 DEFAULT_WINDOW_ALERT_BELOW = 10.0
@@ -50,6 +51,7 @@ DEFAULT_VALVE_EXERCISE = False
 DEFAULT_MANUAL_HOLD = "next"
 MANUAL_HOLD_CHOICES = ["next", "60", "120", "240", "keep"]
 DEFAULT_BATTERY_LOW = 20
+DEFAULT_VACATION_TEMP = 16.0
 MANUAL_GRACE_SECONDS = 120  # so lange nach dem Schreiben gilt eine Abweichung noch nicht als Handwert
 VALVE_EXERCISE_MONTHS = (5, 6, 7, 8, 9)  # nur außerhalb der Heizzeit
 VALVE_EXERCISE_WEEKDAY = 2  # Mittwoch

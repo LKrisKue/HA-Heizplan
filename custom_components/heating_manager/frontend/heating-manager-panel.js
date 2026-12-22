@@ -2,7 +2,7 @@
  * Übersicht (Kacheln) → Raumseite (Ring, – / +, Schnellwahl, Wochenplan, Verlauf, Einrichtung)
  * und Einstellungen fürs ganze Haus. Läuft ohne Build-Schritt; Daten über die WebSocket-Schnittstelle.
  */
-const HM_VERSION = "1.4.1";
+const HM_VERSION = "1.5.0";
 const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 const WEEKDAYS = DAYS.slice(0, 5);
 const WEEKEND = ["sat", "sun"];
@@ -10,6 +10,7 @@ const DAY_SHORT = { mon: "Mo", tue: "Di", wed: "Mi", thu: "Do", fri: "Fr", sat: 
 const DAY_LONG = { mon: "Montag", tue: "Dienstag", wed: "Mittwoch", thu: "Donnerstag", fri: "Freitag", sat: "Samstag", sun: "Sonntag" };
 const STAGES = ["comfort", "eco"];
 const STAGE_LABEL = { comfort: "Komfort", eco: "Eco" };
+const VAC_COLOR = "#2B8CBE";
 // Feste Stufenfarben – überall gleich
 const STAGE_COLOR = { comfort: "#E8701E", eco: "#2F9E6E" };
 // Zustand: nur Punkt + Text
@@ -215,7 +216,7 @@ class HeatingManagerPanel extends HTMLElement {
     else if (this._view === "settings") body = this._settings();
     else body = this._overview();
     const vac = d.vacation && d.vacation.active
-      ? `<div class="vacbar">Urlaub ist an – alle Räume halten höchstens Eco, bis du ihn ausschaltest.</div>` : "";
+      ? `<div class="vacbar">Urlaub ist an – alle Räume heizen auf ${num(d.vacation.temperature ?? 16)} °C, bis du ihn ausschaltest.</div>` : "";
     this._setMain(`${this._error ? `<div class="err"><ha-icon icon="mdi:alert-circle-outline"></ha-icon>${esc(this._error)}</div>` : ""}${vac}${body}`);
   }
 
@@ -330,7 +331,8 @@ class HeatingManagerPanel extends HTMLElement {
     return `<span class="st"><span class="dot" style="background:${k.color}"></span>${esc(label)}</span>`;
   }
 
-  _stageChip(stage) {
+  _stageChip(stage, reason) {
+    if (reason === "vacation") return `<span class="sc" style="background:${tint(VAC_COLOR, 16)};color:${VAC_COLOR}">Urlaub</span>`;
     if (!stage) return "";
     return `<span class="sc" style="background:${tint(STAGE_COLOR[stage], 16)};color:${STAGE_COLOR[stage]}">${STAGE_LABEL[stage]}</span>`;
   }
@@ -385,7 +387,7 @@ class HeatingManagerPanel extends HTMLElement {
           <span class="th"><span class="tn">${esc(r.name)}</span>${this._status(r)}</span>
           <span class="tv"><span class="ti">${ist}°</span><span class="ts">Soll <b>${has(t) ? `${num(t)}°` : "–"}</b></span></span>
           ${valve !== null ? `<span class="vr"><span class="vb"><span style="width:${valve}%"></span></span><span class="vl">Ventil ${num(valve, 0)} %</span></span>` : ""}
-          <span class="tf">${this._stageChip(r.stage)}<span class="tn2">${esc(this._next(r))}</span></span>
+          <span class="tf">${this._stageChip(r.stage, r.reason)}<span class="tn2">${esc(this._next(r))}</span></span>
           <span class="tb">${this._badges(r)}</span>
         </button>`;
       })
@@ -418,7 +420,7 @@ class HeatingManagerPanel extends HTMLElement {
         <circle cx="100" cy="100" r="84" fill="none" class="rt" stroke-width="12"/>
         <circle cx="100" cy="100" r="84" fill="none" stroke="${col}" stroke-width="12" stroke-linecap="round" stroke-dasharray="${(p * C).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 100 100)"/>
       </svg><div class="rv"><div class="rn">${has(ist) ? num(ist) : "–"}°</div>
-        <div class="rs">${manual ? "Manuell" : "Soll"} <b>${has(t) ? `${num(t)}°` : "–"}</b></div>${r.stage ? `<div class="rs2" style="color:${col}">${STAGE_LABEL[r.stage]}</div>` : ""}</div></div>
+        <div class="rs">${manual ? "Manuell" : "Soll"} <b>${has(t) ? `${num(t)}°` : "–"}</b></div>${r.reason === "vacation" ? `<div class="rs2" style="color:${VAC_COLOR}">Urlaub</div>` : r.stage ? `<div class="rs2" style="color:${col}">${STAGE_LABEL[r.stage]}</div>` : ""}</div></div>
       <button class="big" data-act="soll:1" aria-label="Solltemperatur erhöhen">+</button>
     </div>`;
   }
@@ -706,6 +708,7 @@ class HeatingManagerPanel extends HTMLElement {
         <h2>Anwesenheit</h2>
         <div class="row"><div><div>Wer wohnt hier?</div><div class="muted small">Sind alle weg, wird auf Eco abgesenkt</div></div><span class="wrap">${persons || '<span class="muted small">Keine Personen</span>'}</span></div>
         ${this._stepper("opt:away_delay", Number(o.away_delay || 0), "min", "Absenken nach", "damit kurze Wege nichts auslösen")}
+        ${this._stepper("opt:vacation_temp", num(o.vacation_temp ?? 16), "°C", "Urlaubstemperatur", "gilt in allen Räumen, solange Urlaub an ist")}
         <div class="row"><div><div>Handänderung gilt</div><div class="muted small">am Thermostat, in einer App oder mit – / +</div></div>${this._select("opt:manual_hold", MANUAL_HOLD, o.manual_hold || "next", { allowEmpty: false })}</div>
       </section>
       <section class="card sec">
@@ -976,7 +979,8 @@ class HeatingManagerPanel extends HTMLElement {
         return this._render();
       case "vac-toggle": {
         const on = !(d.vacation && d.vacation.active);
-        return this._ws({ type: "heating_manager/set_vacation", active: on }, { toast: on ? "Urlaub an – alle Räume Eco" : "Urlaub aus" });
+        const vt = num((d.vacation && d.vacation.temperature) ?? 16);
+        return this._ws({ type: "heating_manager/set_vacation", active: on }, { toast: on ? `Urlaub an – alle Räume ${vt} °C` : "Urlaub aus" });
       }
       case "person": {
         const set = new Set(this._cfg.options.presence_entities || []);
@@ -1078,9 +1082,10 @@ class HeatingManagerPanel extends HTMLElement {
       const o = this._cfg.options;
       const cfg = {
         away_delay: [5, 0, 240], battery_low: [5, 5, 50], window_alert_minutes: [1, 1, 180], window_alert_below: [0.5, -20, 30],
-        humidity_threshold: [1, 40, 95], humidity_minutes: [1, 1, 120],
+        humidity_threshold: [1, 40, 95], humidity_minutes: [1, 1, 120], vacation_temp: [0.5, 5, 25],
       }[key];
-      const v = Math.min(cfg[2], Math.max(cfg[1], Number(o[key] || 0) + cfg[0] * dir));
+      const cur = o[key] ?? (key === "vacation_temp" ? 16 : 0);
+      const v = Math.min(cfg[2], Math.max(cfg[1], Number(cur || 0) + cfg[0] * dir));
       return this._ws({ type: "heating_manager/options_set", options: { [key]: v } }, { cfg: true, toast: "Gespeichert" });
     }
     const r = this._room();

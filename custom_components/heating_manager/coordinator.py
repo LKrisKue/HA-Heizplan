@@ -48,6 +48,7 @@ from .const import (
     CONF_VALVE_EXERCISE,
     CONF_MANUAL_HOLD,
     CONF_BATTERY_LOW,
+    CONF_VACATION_TEMP,
     CONF_WINDOW_ALERT_BELOW,
     CONF_WINDOW_ALERT_MINUTES,
     CONF_WINDOWS,
@@ -65,6 +66,7 @@ from .const import (
     DEFAULT_VALVE_EXERCISE,
     DEFAULT_MANUAL_HOLD,
     DEFAULT_BATTERY_LOW,
+    DEFAULT_VACATION_TEMP,
     MANUAL_GRACE_SECONDS,
     VALVE_OPEN_PERCENT,
     UNDERHEAT_GAP,
@@ -301,6 +303,10 @@ class HeatingCoordinator:
     @property
     def battery_low(self) -> float:
         return float(self._conf.get(CONF_BATTERY_LOW, DEFAULT_BATTERY_LOW))
+
+    @property
+    def vacation_temp(self) -> float:
+        return float(self._conf.get(CONF_VACATION_TEMP, DEFAULT_VACATION_TEMP))
 
     @property
     def recipients(self) -> list[dict[str, Any]]:
@@ -1060,6 +1066,7 @@ class HeatingCoordinator:
             vacation=self.vacation_active,
             away=self.away,
             school=school,
+            vacation_temp=self.vacation_temp,
         )
         change = next_change(room.program, now, self.holidays, school)
         room.next_change_at, room.next_stage = change if change else (None, None)
@@ -1323,6 +1330,7 @@ class HeatingCoordinator:
             "vacation": {
                 "active": self.vacation_active,
                 "until": self.vacation_until.isoformat() if self.vacation_until else None,
+                "temperature": self.vacation_temp,
             },
             "rooms": [
                 {

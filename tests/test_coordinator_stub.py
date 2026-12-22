@@ -242,11 +242,11 @@ def test_vacation_stays_on_until_turned_off(env):
     clock, hass, c = env
     run(c.async_start())
     run(c.async_set_vacation(True))
-    assert temps_set(hass)[-1] == 19.0
+    assert temps_set(hass)[-1] == 16.0  # Standard-Urlaubstemperatur
     clock["now"] = datetime(2026, 6, 25, 6, 0, tzinfo=TZ)  # zehn Tage später
     run(c._async_evaluate())
     assert c.vacation_active
-    assert temps_set(hass)[-1] == 19.0
+    assert temps_set(hass)[-1] == 16.0
     run(c.async_set_vacation(False))
     assert temps_set(hass)[-1] == 21.0
 
@@ -964,3 +964,18 @@ def test_reported_plan_value_never_becomes_manual(env):
     clock["now"] = datetime(2026, 6, 15, 6, 10, tzinfo=TZ)
     run(c._async_evaluate())
     assert room.manual_target is None and room.last_applied == 21.0
+
+
+def test_vacation_uses_configured_temperature_in_all_rooms(env):
+    clock, hass, c = env
+    c.entry.options = {**c.entry.data, "vacation_temp": 14.5}
+    run(c.async_start())
+    assert temps_set(hass)[-1] == 21.0
+    run(c.async_set_vacation(True))
+    assert temps_set(hass)[-1] == 14.5
+    d = c.as_dict()
+    assert d["vacation"]["temperature"] == 14.5
+    assert d["rooms"][0]["reason"] == "vacation" and d["rooms"][0]["target"] == 14.5
+    assert c.rooms["r1"].manual_target is None
+    run(c.async_set_vacation(False))
+    assert temps_set(hass)[-1] == 21.0

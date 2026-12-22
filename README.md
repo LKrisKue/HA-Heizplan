@@ -22,8 +22,9 @@ Räume, Empfänger und Optionen werden dort eingerichtet, nicht unter Geräte & 
   (eine wärmere Stufe beginnt X Minuten früher; abgesenkt wird nie vorzeitig).
 - **Feiertage wie Sonntag** (Kalender, z. B. `calendar.feiertage`, oder Binärsensor wie Workday),
   **Schulferien wie Samstag** in Räumen mit dieser Option (Kalender, z. B. `calendar.schulferien`).
-- **Alle weg** (gewählte Personen länger als X min nicht zu Hause) und **Urlaub** (bis zum Ausschalten):
-  höchstens Eco.
+- **Alle weg** (gewählte Personen länger als X min nicht zu Hause): höchstens Eco.
+- **Urlaub** (bis zum Ausschalten): alle Räume auf die **Urlaubstemperatur** (Einstellungen → Anwesenheit,
+  Standard 16 °C).
 - **Fensterpause** pro Raum: Fenster X s offen → Thermostat aus, alle Fenster Y s zu → wieder Heizen und
   Planwert neu schreiben. Überlebt einen Neustart.
 - **Lüften-Hinweise**: Fenster zu lange offen (Dauer nach Außentemperatur oder fest, nur bei Kälte) und

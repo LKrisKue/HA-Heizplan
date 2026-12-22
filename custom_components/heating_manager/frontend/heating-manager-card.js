@@ -7,7 +7,7 @@
  *   title: Heizung          # optional
  *   room: Wohnzimmer        # optional, Name oder ID
  */
-const HP_VERSION = "1.4.1";
+const HP_VERSION = "1.5.0";
 const STAGE_LABEL = { comfort: "Komfort", eco: "Eco" };
 const STAGE_COLOR = {
   comfort: "var(--heating-manager-comfort, #E8701E)",
@@ -167,7 +167,7 @@ class HeatingCard extends HTMLElement {
     const d = this._data;
     const heat = d ? d.rooms.filter((r) => ["heat", "hold"].includes(this._kind(r))).length : 0;
     const out = d && d.outdoor && has(d.outdoor.temperature) ? ` · außen ${num(d.outdoor.temperature)} °C` : "";
-    const vac = d && d.vacation && d.vacation.active ? `<div class="vac">Urlaub – alle Räume Eco</div>` : "";
+    const vac = d && d.vacation && d.vacation.active ? `<div class="vac">Urlaub – alle Räume ${num(d.vacation.temperature ?? 16)}°</div>` : "";
     this.shadowRoot.innerHTML = `${this._style()}<ha-card>
       ${this._config.room ? "" : `<div class="hd">${title ? `<h2>${esc(title)}</h2>` : "<span></span>"}${d ? `<span class="sub">${heat} heizen${out}</span>` : ""}</div>`}
       ${vac}${body}</ha-card>`;
@@ -200,7 +200,7 @@ class HeatingCard extends HTMLElement {
       <div class="ctl">
         <button class="pm" data-act="soll:-1" aria-label="Solltemperatur senken">–</button>
         <div class="val"><div class="ist">${has(r.current_temperature) ? `${num(r.current_temperature)}°` : "–"}</div>
-          <div class="soll">${manual ? "Manuell" : "Soll"} <b>${has(t) ? `${num(t)}°` : "–"}</b>${r.stage ? ` · <span style="color:${STAGE_COLOR[r.stage]}">${STAGE_LABEL[r.stage]}</span>` : ""}</div></div>
+          <div class="soll">${manual ? "Manuell" : "Soll"} <b>${has(t) ? `${num(t)}°` : "–"}</b>${r.reason === "vacation" ? ` · <span style="color:#2B8CBE">Urlaub</span>` : r.stage ? ` · <span style="color:${STAGE_COLOR[r.stage]}">${STAGE_LABEL[r.stage]}</span>` : ""}</div></div>
         <button class="pm" data-act="soll:1" aria-label="Solltemperatur erhöhen">+</button>
       </div>
       ${r.manual ? `<button class="reset" data-act="reset">Zurück zum Plan (${has(r.target) ? `${num(r.target)}°` : "–"})</button>` : ""}
