@@ -31,6 +31,7 @@ async def async_setup_entry(
                 TargetSensor(coordinator, room),
                 NextChangeSensor(coordinator, room),
                 HeatingHoursSensor(coordinator, room),
+                ValveHoursSensor(coordinator, room),
             ],
             config_subentry_id=subentry_id,
         )
@@ -112,3 +113,32 @@ class HeatingHoursSensor(HeatingEntity, SensorEntity):
     @property
     def native_value(self) -> float | None:
         return round(self.room.heat_seconds / 3600, 2) if self.room.valve_entity else None
+
+
+class ValveHoursSensor(HeatingEntity, SensorEntity):
+    """Heizzeit heute nach Ventilöffnung gewichtet: so lange, als wäre das Ventil ganz offen gewesen.
+    Gut zum Vergleichen von Räumen und Tagen, keine Energiemessung."""
+
+    _attr_device_class = SensorDeviceClass.DURATION
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+    _attr_native_unit_of_measurement = UnitOfTime.HOURS
+    _attr_suggested_display_precision = 2
+
+    def __init__(self, coordinator, room) -> None:
+        super().__init__(coordinator, "sensor", "valve_hours", room)
+
+    @property
+    def available(self) -> bool:
+        return self.room.valve_entity is not None
+
+    @property
+    def native_value(self) -> float | None:
+        return round(self.room.valve_seconds / 3600, 2) if self.room.valve_entity else None
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        r = self.room
+        return {
+            "open_hours": round(r.heat_seconds / 3600, 2),
+            "average_opening": round(100 * r.valve_seconds / r.heat_seconds) if r.heat_seconds >= 60 else None,
+        }

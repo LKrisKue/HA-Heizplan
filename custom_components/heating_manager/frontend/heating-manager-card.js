@@ -7,7 +7,7 @@
  *   title: Heizung          # optional
  *   room: Wohnzimmer        # optional, Name oder ID
  */
-const HP_VERSION = "1.5.0";
+const HP_VERSION = "1.6.0";
 const STAGE_LABEL = { comfort: "Komfort", eco: "Eco" };
 const STAGE_COLOR = {
   comfort: "var(--heating-manager-comfort, #E8701E)",

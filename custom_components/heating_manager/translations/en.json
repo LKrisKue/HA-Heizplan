@@ -128,6 +128,9 @@
       "next_change": {
         "name": "Next change"
       },
+      "valve_hours": {
+        "name": "Heating time at full valve today"
+      },
       "heating_hours": {
         "name": "Heating time today"
       }

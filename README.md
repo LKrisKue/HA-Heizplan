@@ -43,7 +43,9 @@ Räume, Empfänger und Optionen werden dort eingerichtet, nicht unter Geräte & 
 - **Wird nicht warm**: Verlangt der Plan Komfort (oder gilt ein Handwert) und bleibt der Raum eine Stunde lang
   mindestens 0,5 °C darunter, gibt es einen Hinweis mit Einschätzung nach Ventilstellung und – für Empfänger mit
   „Raum wird nicht warm“ – einen Push.
-- **Heizzeit heute**: Sensor pro Raum, wie lange das Ventil heute offen war.
+- **Heizzeit heute**: Sensor pro Raum, wie lange das Ventil heute offen war (`…_heating_hours`), und dieselbe Zeit
+  nach Öffnung gewichtet (`…_valve_hours`, 1 h bei 10 % = 0,1 h „voll offen“, Attribute `open_hours` und
+  `average_opening`). Die Übersicht zeigt das als Balken je Raum. Zum Vergleichen gedacht, keine Energiemessung.
 - **Sommerpflege der Ventile** (optional): Mai–September mittwochs 11 Uhr für 3 min ganz öffnen.
 - **Respektiert Handeingriffe**: geschrieben wird nur, wenn sich der Planwert ändert; ein ausgeschaltetes
   Thermostat bleibt aus.

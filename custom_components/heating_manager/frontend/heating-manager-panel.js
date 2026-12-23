@@ -2,7 +2,7 @@
  * Übersicht (Kacheln) → Raumseite (Ring, – / +, Schnellwahl, Wochenplan, Verlauf, Einrichtung)
  * und Einstellungen fürs ganze Haus. Läuft ohne Build-Schritt; Daten über die WebSocket-Schnittstelle.
  */
-const HM_VERSION = "1.5.0";
+const HM_VERSION = "1.6.0";
 const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 const WEEKDAYS = DAYS.slice(0, 5);
 const WEEKEND = ["sat", "sun"];
@@ -392,7 +392,31 @@ class HeatingManagerPanel extends HTMLElement {
         </button>`;
       })
       .join("");
-    return `<div class="tiles">${tiles}</div>`;
+    return `<div class="tiles">${tiles}</div>${this._heatToday()}`;
+  }
+
+  // Heute geheizt: Ventilöffnung × Zeit, als Stunden „voll offen“
+  _heatToday() {
+    const rooms = this._data.rooms.filter((r) => has(r.valve_hours_today));
+    if (!rooms.length) return "";
+    const max = Math.max(0.5, ...rooms.map((r) => r.valve_hours_today));
+    const rows = rooms
+      .map((r) => {
+        const w = Math.round((100 * r.valve_hours_today) / max);
+        const detail = r.heating_hours_today > 0
+          ? `${num(r.heating_hours_today)} h offen${has(r.valve_avg_today) ? ` · Ø ${r.valve_avg_today} %` : ""}`
+          : "nicht geheizt";
+        return `<button class="hrow" data-act="room:${r.id}" aria-label="${esc(r.name)}: ${num(r.valve_hours_today)} Stunden voll offen, ${esc(detail)}">
+          <span class="hn">${esc(r.name)}</span>
+          <span class="hb"><span style="width:${w}%"></span></span>
+          <span class="hv"><b>${num(r.valve_hours_today)} h</b><span class="muted small">${esc(detail)}</span></span>
+        </button>`;
+      })
+      .join("");
+    return `<section class="card heat">
+      <div class="hh"><h2>Heute geheizt</h2><span class="muted small">umgerechnet auf voll offenes Ventil – zum Vergleichen, keine Energiemessung</span></div>
+      ${rows}
+    </section>`;
   }
 
   // ------------------------------------------------------------------ Raumseite
@@ -458,7 +482,9 @@ class HeatingManagerPanel extends HTMLElement {
       ${cell("Feuchte", has(r.current_humidity) ? `${num(r.current_humidity, 0)} %` : "–", humC)}
       ${has(r.battery) ? cell("Taupunkt", has(r.dew_point) ? `${num(r.dew_point)}°` : "–") : cell("Fernmessung", r.remote_measurement ? "an" : r.remote_measurement === false ? "aus" : "–")}
       ${cell("Ventil", has(r.valve) ? `${num(r.valve, 0)} %` : "–")}
-      ${cell("Heute geheizt", has(r.heating_hours_today) ? `${num(r.heating_hours_today)} h` : "–")}
+      ${cell("Heute geheizt", has(r.heating_hours_today)
+        ? `${num(r.heating_hours_today)} h${has(r.valve_hours_today) && r.heating_hours_today > 0 ? `<div class="ss">≈ ${num(r.valve_hours_today)} h voll offen</div>` : ""}`
+        : "–")}
       ${nx}
       ${bat}
     </div>`;
@@ -1352,6 +1378,15 @@ class HeatingManagerPanel extends HTMLElement {
       .hint { font-size:12px; color:var(--secondary-text-color); text-align:center; margin-top:-4px; }
       .stats { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:8px; }
       .stat { background:var(--secondary-background-color,#f4f5f7); border-radius:12px; padding:9px 12px; }
+      .ss { font-size:12px; font-weight:400; color:var(--secondary-text-color); margin-top:1px; }
+      .heat { margin-top:16px; padding:16px 20px; }
+      .hh { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 12px; margin-bottom:6px; } .hh h2 { margin:0; font-size:16px; font-weight:600; }
+      .hrow { all:unset; box-sizing:border-box; cursor:pointer; display:grid; grid-template-columns:130px 1fr 210px; align-items:center; gap:14px; width:100%; padding:8px 6px; border-radius:10px; }
+      .hrow:hover { background:var(--secondary-background-color,#f4f5f7); } .hrow:focus-visible { outline:2px solid var(--primary-color,#3D7BEA); }
+      .hn { font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+      .hb { display:block; height:10px; border-radius:5px; background:var(--divider-color,#eef0f3); overflow:hidden; }
+      .hb span { display:block; height:10px; border-radius:5px; background:#E8701E; }
+      .hv { display:flex; align-items:baseline; gap:8px; white-space:nowrap; } .hv b { min-width:52px; text-align:right; font-variant-numeric:tabular-nums; }
       .sl { font-size:12px; color:var(--secondary-text-color); } .sv { font-size:16px; font-weight:600; margin-top:2px; }
       .tabs { display:flex; gap:24px; border-bottom:1px solid var(--divider-color,#eef0f3); margin:-4px 0 16px; }
       .tabs button { border:none; background:none; padding:10px 0; font-size:15px; font-weight:600; color:var(--secondary-text-color); border-bottom:2px solid transparent; margin-bottom:-1px; }
@@ -1441,6 +1476,8 @@ class HeatingManagerPanel extends HTMLElement {
         .title { font-size:20px; } .segnav { order:3; width:100%; } .segnav button { flex:1; }
         .info { order:4; margin-left:0; width:100%; font-size:13px; gap:6px 12px; }
         .tiles { grid-template-columns:1fr; } .tile { min-height:0; }
+        .hrow { grid-template-columns:1fr auto; grid-template-areas:"n v" "b b"; gap:6px 10px; padding:8px 4px; }
+        .hn { grid-area:n; } .hv { grid-area:v; } .hb { grid-area:b; } .hv b { min-width:0; }
         .big { width:56px; height:56px; } .ring { width:180px; height:180px; } .rn { font-size:42px; }
         .tabs { gap:18px; overflow-x:auto; }
         .time, .t0 { width:84px; padding:8px 4px; }

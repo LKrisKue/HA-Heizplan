@@ -871,9 +871,14 @@ def test_heating_hours_counted_and_reset_at_midnight(env):
     assert abs(room.heat_seconds - 3690) < 1  # 60 min + 90 s bis zur Meldung „zu“
     assert c.as_dict()["rooms"][0]["heating_hours_today"] == 1.02
     assert c._serialize()["rooms"]["r1"]["heat"]["seconds"] == 3690
+    # nach Öffnung gewichtet: 3690 s bei 40 % = 1476 s „voll offen“
+    assert abs(room.valve_seconds - 1476) < 1
+    d = c.as_dict()["rooms"][0]
+    assert d["valve_hours_today"] == 0.41 and d["valve_avg_today"] == 40
+    assert c._serialize()["rooms"]["r1"]["heat"]["valve_seconds"] == 1476
     clock["now"] = datetime(2026, 6, 16, 0, 0, 30, tzinfo=TZ)
     run(c._async_evaluate())
-    assert room.heat_seconds == 0
+    assert room.heat_seconds == 0 and room.valve_seconds == 0
 
 
 def test_calendars_loaded_after_home_assistant_started(env):
@@ -979,3 +984,25 @@ def test_vacation_uses_configured_temperature_in_all_rooms(env):
     assert c.rooms["r1"].manual_target is None
     run(c.async_set_vacation(False))
     assert temps_set(hass)[-1] == 21.0
+
+
+def test_valve_hours_weight_changing_openings_and_survive_restart(env):
+    clock, hass, c = env
+    t0 = datetime(2026, 6, 15, 10, 0, tzinfo=TZ)
+    clock["now"] = t0
+    run(c.async_start())
+    room = c.rooms["r1"]
+    room.valve_entity = "sensor.bad_ventil"
+    hass.states.d["sensor.bad_ventil"] = FakeState("10")
+    run(c._async_evaluate())
+    for minute in range(1, 121):  # 1 h bei 10 %, dann 1 h bei 100 %
+        if minute == 61:
+            hass.states.d["sensor.bad_ventil"] = FakeState("100")
+        clock["now"] = t0 + timedelta(minutes=minute)
+        run(c._async_evaluate())
+    # 60 min × 10 % + 60 min × 100 % (der Wechsel zählt ab der Minute, in der er gemeldet wurde)
+    assert abs(room.valve_seconds - (3600 * 0.1 + 3600 * 1.0)) < 60 * 0.9 + 1
+    assert c.as_dict()["rooms"][0]["valve_avg_today"] in (54, 55, 56)
+    saved = c._serialize()
+    c2_rooms = saved["rooms"]["r1"]["heat"]
+    assert c2_rooms["valve_seconds"] == round(room.valve_seconds)

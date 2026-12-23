@@ -183,6 +183,8 @@ class RoomRuntime:
     heat_seconds: float = 0.0
     heat_last: datetime | None = None
     heat_open: bool = False
+    heat_valve: float = 0.0  # Ventilstellung beim letzten Zählen
+    valve_seconds: float = 0.0  # Sekunden × Öffnung (Anteil): Stunden „voll offen“
 
 
 class HeatingCoordinator:
@@ -409,6 +411,7 @@ class HeatingCoordinator:
                 try:
                     room.heat_day = date.fromisoformat(heat["day"])
                     room.heat_seconds = float(heat.get("seconds", 0))
+                    room.valve_seconds = float(heat.get("valve_seconds", 0))
                 except ValueError:
                     pass
             self._find_device_entities(room)
@@ -547,7 +550,11 @@ class HeatingCoordinator:
                     "paused": r.window.paused,
                     "open_delay": r.open_delay,
                     "close_delay": r.close_delay,
-                    "heat": {"day": r.heat_day.isoformat(), "seconds": round(r.heat_seconds)} if r.heat_day else None,
+                    "heat": (
+                        {"day": r.heat_day.isoformat(), "seconds": round(r.heat_seconds), "valve_seconds": round(r.valve_seconds)}
+                        if r.heat_day
+                        else None
+                    ),
                     "manual": (
                         {
                             "target": r.manual_target,
@@ -735,6 +742,7 @@ class HeatingCoordinator:
                     r.battery,
                     r.underheat,
                     round(r.heat_seconds / 360),
+                    round(r.valve_seconds / 36),
                     json.dumps(r.raw_program, sort_keys=True),
                 )
                 for r in self.ordered_rooms()
@@ -776,18 +784,22 @@ class HeatingCoordinator:
                 room.remote_measurement = st.state == "on"
 
     def _count_heat(self, room: RoomRuntime, now: datetime) -> None:
-        """Heizzeit heute = Zeit mit Ventil über VALVE_OPEN_PERCENT."""
+        """Heizzeit heute = Zeit mit Ventil über VALVE_OPEN_PERCENT.
+        Dazu nach Öffnung gewichtet: 1 h bei 10 % zählt 0,1 h „voll offen“."""
         today = now.date()
         if room.heat_day != today:
             room.heat_day = today
             room.heat_seconds = 0.0
+            room.valve_seconds = 0.0
             room.heat_last = None
         if room.heat_last is not None and room.heat_open:
             gap = (now - room.heat_last).total_seconds()
             if 0 < gap <= HEAT_GAP_MAX_SECONDS:
                 room.heat_seconds += gap
+                room.valve_seconds += gap * min(100.0, room.heat_valve) / 100
         room.heat_last = now
         room.heat_open = room.valve is not None and room.valve > VALVE_OPEN_PERCENT
+        room.heat_valve = float(room.valve) if room.heat_open else 0.0
 
     def _effective_target(self, room: RoomRuntime) -> float | None:
         if room.manual_target is not None:
@@ -1386,6 +1398,10 @@ class HeatingCoordinator:
                     "battery_entity": r.battery_entity,
                     "heating": (r.valve > VALVE_OPEN_PERCENT) if r.valve is not None else None,
                     "heating_hours_today": round(r.heat_seconds / 3600, 2) if r.valve_entity else None,
+                    "valve_hours_today": round(r.valve_seconds / 3600, 2) if r.valve_entity else None,
+                    "valve_avg_today": (
+                        round(100 * r.valve_seconds / r.heat_seconds) if r.valve_entity and r.heat_seconds >= 60 else None
+                    ),
                     "underheat": r.underheat,
                     "underheat_since": r.underheat_since.isoformat() if r.underheat_since else None,
                     "underheat_hint": self.underheat_hint(r) if r.underheat else None,
