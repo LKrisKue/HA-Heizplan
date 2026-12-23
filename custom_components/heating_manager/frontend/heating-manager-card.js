@@ -1,304 +1,104 @@
-/* Heizung-Karte fürs Dashboard – im Stil des Menüpunkts „Heizung“.
- * Ohne Raum: kompakte Liste aller Räume (Ist, Soll, Zustand); Antippen öffnet die Raumseite.
- * Mit Raum: ein Raum mit – / + und Schnellwahl Komfort / Eco bis zum nächsten Wechsel.
- * Läuft ohne Build-Schritt. Daten über heating_manager/subscribe.
- *
- *   type: custom:heating-manager-card
- *   title: Heizung          # optional
- *   room: Wohnzimmer        # optional, Name oder ID
- */
-const HP_VERSION = "1.6.0";
-const STAGE_LABEL = { comfort: "Komfort", eco: "Eco" };
-const STAGE_COLOR = {
-  comfort: "var(--heating-manager-comfort, #E8701E)",
-  eco: "var(--heating-manager-eco, #2F9E6E)",
-};
-const STATUS = {
-  heat: ["#E8701E", "Heizt"], hold: ["#E8A33D", "Hält"], ok: ["#2F9E6E", "Erreicht"], wait: ["#6E7BB8", "Wartet"],
-  slow: ["#C2410C", "Nicht warm"], air: ["#9AA1AD", "Fenster offen"], off: ["#9AA1AD", "Plan aus"], warn: ["#D93F3F", "Störung"],
-};
-const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const has = (v) => v !== null && v !== undefined && v !== "";
-const num = (v) => Number(v).toLocaleString("de-DE", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-
-class HeatingCard extends HTMLElement {
-  constructor() {
-    super();
-    this.attachShadow({ mode: "open" });
-    this._data = null;
-    this._error = "";
-    this._soll = null;
-    this.shadowRoot.addEventListener("click", (e) => this._onClick(e));
-  }
-
-  setConfig(config) {
-    this._config = config || {};
-    this._render();
-  }
-
-  set hass(hass) {
-    const first = !this._hass;
-    this._hass = hass;
-    if (first) this._connect();
-  }
-
-  connectedCallback() {
-    if (this._hass && !this._unsub) this._connect();
-  }
-
-  disconnectedCallback() {
-    if (this._unsub) {
-      Promise.resolve(this._unsub).then((u) => typeof u === "function" && u()).catch(() => {});
-      this._unsub = null;
-    }
-  }
-
-  getCardSize() {
-    return this._config && this._config.room ? 4 : 5;
-  }
-
-  getGridOptions() {
-    return { columns: 6, min_columns: 4 };
-  }
-
-  static getStubConfig() {
-    return { title: "Heizung" };
-  }
-
-  static getConfigElement() {
-    return document.createElement("heating-manager-card-editor");
-  }
-
-  async _connect() {
-    try {
-      this._unsub = this._hass.connection.subscribeMessage(
-        (d) => {
-          this._data = d;
-          this._error = "";
-          this._render();
-        },
-        { type: "heating_manager/subscribe" }
-      );
-      await this._unsub;
-    } catch (e) {
-      this._error = (e && e.message) || "Heizung nicht erreichbar";
-      this._render();
-    }
-  }
-
-  _room() {
-    const want = this._config && this._config.room;
-    if (!want || !this._data) return null;
-    return this._data.rooms.find((r) => r.id === want || r.name === want || r.slug === want) || null;
-  }
-
-  _target(r) {
-    return r.manual && has(r.manual.target) ? r.manual.target : r.target;
-  }
-
-  _kind(r) {
-    if (r.problem) return "warn";
-    if (!r.active) return "off";
-    if (r.paused) return "air";
-    if (r.underheat) return "slow";
-    const t = this._target(r);
-    const below = has(r.current_temperature) && has(t) && r.current_temperature < t - 0.3;
-    if (has(r.valve)) return r.valve > 5 ? (below ? "heat" : "hold") : below ? "wait" : "ok";
-    return below ? "heat" : "ok";
-  }
-
-  _status(r) {
-    const [c, l] = STATUS[this._kind(r)];
-    return `<span class="st"><span class="dot" style="background:${c}"></span>${l}</span>`;
-  }
-
-  _note(r) {
-    if (r.paused) return "Fenster offen";
-    if (r.manual) return `Von Hand ${num(r.manual.target)}°`;
-    return has(r.target) ? `Soll ${num(r.target)}°` : "";
-  }
-
-  _open(id) {
-    history.pushState(null, "", `/heizung#room=${encodeURIComponent(id)}`);
-    window.dispatchEvent(new CustomEvent("location-changed"));
-  }
-
-  async _call(msg) {
-    try {
-      const res = await this._hass.callWS(msg);
-      if (res && res.rooms) this._data = res;
-    } catch (e) {
-      this._error = (e && e.message) || "Fehler";
-    }
-    this._render();
-  }
-
-  _onClick(e) {
-    const el = e.target.closest("[data-act]");
-    if (!el) return;
-    const [act, a] = el.dataset.act.split(":");
-    const r = this._room();
-    if (act === "open") return this._open(a);
-    if (act === "soll" && r) {
-      const base = has(this._soll) ? this._soll : this._target(r);
-      this._soll = Math.min(30, Math.max(5, Math.round((Number(base) + 0.5 * Number(a)) * 2) / 2));
-      this._render();
-      clearTimeout(this._t);
-      this._t = setTimeout(async () => {
-        const v = this._soll;
-        await this._call({ type: "heating_manager/set_manual", room_id: r.id, target: v });
-        this._soll = null;
-        this._render();
-      }, 700);
-      return;
-    }
-    if (act === "quick" && r) return this._call({ type: "heating_manager/set_manual", room_id: r.id, stage: a });
-    if (act === "reset" && r) return this._call({ type: "heating_manager/reset_manual", room_id: r.id });
-  }
-
-  _render() {
-    if (!this._config) return;
-    const title = this._config.title;
-    let body;
-    if (this._error) body = `<div class="msg">${esc(this._error)}</div>`;
-    else if (!this._data) body = `<div class="msg">Lade …</div>`;
-    else if (this._config.room) body = this._single();
-    else body = this._list();
-    const d = this._data;
-    const heat = d ? d.rooms.filter((r) => ["heat", "hold"].includes(this._kind(r))).length : 0;
-    const out = d && d.outdoor && has(d.outdoor.temperature) ? ` · außen ${num(d.outdoor.temperature)} °C` : "";
-    const vac = d && d.vacation && d.vacation.active ? `<div class="vac">Urlaub – alle Räume ${num(d.vacation.temperature ?? 16)}°</div>` : "";
-    this.shadowRoot.innerHTML = `${this._style()}<ha-card>
-      ${this._config.room ? "" : `<div class="hd">${title ? `<h2>${esc(title)}</h2>` : "<span></span>"}${d ? `<span class="sub">${heat} heizen${out}</span>` : ""}</div>`}
-      ${vac}${body}</ha-card>`;
-  }
-
-  _list() {
-    const rows = this._data.rooms
-      .map(
-        (r) => `<button class="row" data-act="open:${r.id}" aria-label="${esc(r.name)} öffnen">
-          <span class="bar" style="background:${STAGE_COLOR[r.stage] || "#9AA1AD"}"></span>
-          <span class="nm"><span class="n">${esc(r.name)}</span><span class="nt">${esc(this._note(r))}</span></span>
-          <span class="ist">${has(r.current_temperature) ? `${num(r.current_temperature)}°` : "–"}</span>
-          ${this._status(r)}
-        </button>`
-      )
-      .join("");
-    return `<div class="list">${rows || '<div class="msg">Noch kein Raum eingerichtet.</div>'}</div>`;
-  }
-
-  _single() {
-    const r = this._room();
-    if (!r) return `<div class="msg">Raum „${esc(this._config.room)}“ nicht gefunden.</div>`;
-    const t = has(this._soll) ? this._soll : this._target(r);
-    const manual = has(this._soll) || !!r.manual;
-    const quick = ["comfort", "eco"]
-      .map((s) => `<button class="qs" style="--c:${STAGE_COLOR[s]}" data-act="quick:${s}">${STAGE_LABEL[s]}</button>`)
-      .join("");
-    return `<div class="one">
-      <div class="oh"><button class="nmb" data-act="open:${r.id}">${esc(this._config.title || r.name)} ›</button>${this._status(r)}</div>
+/* Automatisch gebaut aus frontend/src – nicht von Hand ändern. */
+var zt=Object.defineProperty;var qt=Object.getOwnPropertyDescriptor;var _=(o,t,e,s)=>{for(var r=s>1?void 0:s?qt(t,e):t,i=o.length-1,n;i>=0;i--)(n=o[i])&&(r=(s?n(t,e,r):n(r))||r);return s&&r&&zt(t,e,r),r};var Z=(o,t)=>{customElements.get(o)||customElements.define(o,t)},mt=o=>console.info(`%c ${o} %c 1.7.0 `,"background:#E8701E;color:#fff","background:#333;color:#fff");var q=globalThis,j=q.ShadowRoot&&(q.ShadyCSS===void 0||q.ShadyCSS.nativeShadow)&&"adoptedStyleSheets"in Document.prototype&&"replace"in CSSStyleSheet.prototype,Q=Symbol(),gt=new WeakMap,D=class{constructor(t,e,s){if(this._$cssResult$=!0,s!==Q)throw Error("CSSResult is not constructable. Use `unsafeCSS` or `css` instead.");this.cssText=t,this.t=e}get styleSheet(){let t=this.o,e=this.t;if(j&&t===void 0){let s=e!==void 0&&e.length===1;s&&(t=gt.get(e)),t===void 0&&((this.o=t=new CSSStyleSheet).replaceSync(this.cssText),s&&gt.set(e,t))}return t}toString(){return this.cssText}},ft=o=>new D(typeof o=="string"?o:o+"",void 0,Q),X=(o,...t)=>{let e=o.length===1?o[0]:t.reduce((s,r,i)=>s+(n=>{if(n._$cssResult$===!0)return n.cssText;if(typeof n=="number")return n;throw Error("Value passed to 'css' function must be a 'css' function result: "+n+". Use 'unsafeCSS' to pass non-literal values, but take care to ensure page security.")})(r)+o[i+1],o[0]);return new D(e,o,Q)},$t=(o,t)=>{if(j)o.adoptedStyleSheets=t.map(e=>e instanceof CSSStyleSheet?e:e.styleSheet);else for(let e of t){let s=document.createElement("style"),r=q.litNonce;r!==void 0&&s.setAttribute("nonce",r),s.textContent=e.cssText,o.appendChild(s)}},tt=j?o=>o:o=>o instanceof CSSStyleSheet?(t=>{let e="";for(let s of t.cssRules)e+=s.cssText;return ft(e)})(o):o;var{is:jt,defineProperty:Bt,getOwnPropertyDescriptor:Wt,getOwnPropertyNames:Vt,getOwnPropertySymbols:Ft,getPrototypeOf:It}=Object,B=globalThis,vt=B.trustedTypes,Kt=vt?vt.emptyScript:"",Gt=B.reactiveElementPolyfillSupport,H=(o,t)=>o,M={toAttribute(o,t){switch(t){case Boolean:o=o?Kt:null;break;case Object:case Array:o=o==null?o:JSON.stringify(o)}return o},fromAttribute(o,t){let e=o;switch(t){case Boolean:e=o!==null;break;case Number:e=o===null?null:Number(o);break;case Object:case Array:try{e=JSON.parse(o)}catch{e=null}}return e}},W=(o,t)=>!jt(o,t),_t={attribute:!0,type:String,converter:M,reflect:!1,useDefault:!1,hasChanged:W};Symbol.metadata??=Symbol("metadata"),B.litPropertyMetadata??=new WeakMap;var $=class extends HTMLElement{static addInitializer(t){this._$Ei(),(this.l??=[]).push(t)}static get observedAttributes(){return this.finalize(),this._$Eh&&[...this._$Eh.keys()]}static createProperty(t,e=_t){if(e.state&&(e.attribute=!1),this._$Ei(),this.prototype.hasOwnProperty(t)&&((e=Object.create(e)).wrapped=!0),this.elementProperties.set(t,e),!e.noAccessor){let s=Symbol(),r=this.getPropertyDescriptor(t,s,e);r!==void 0&&Bt(this.prototype,t,r)}}static getPropertyDescriptor(t,e,s){let{get:r,set:i}=Wt(this.prototype,t)??{get(){return this[e]},set(n){this[e]=n}};return{get:r,set(n){let l=r?.call(this);i?.call(this,n),this.requestUpdate(t,l,s)},configurable:!0,enumerable:!0}}static getPropertyOptions(t){return this.elementProperties.get(t)??_t}static _$Ei(){if(this.hasOwnProperty(H("elementProperties")))return;let t=It(this);t.finalize(),t.l!==void 0&&(this.l=[...t.l]),this.elementProperties=new Map(t.elementProperties)}static finalize(){if(this.hasOwnProperty(H("finalized")))return;if(this.finalized=!0,this._$Ei(),this.hasOwnProperty(H("properties"))){let e=this.properties,s=[...Vt(e),...Ft(e)];for(let r of s)this.createProperty(r,e[r])}let t=this[Symbol.metadata];if(t!==null){let e=litPropertyMetadata.get(t);if(e!==void 0)for(let[s,r]of e)this.elementProperties.set(s,r)}this._$Eh=new Map;for(let[e,s]of this.elementProperties){let r=this._$Eu(e,s);r!==void 0&&this._$Eh.set(r,e)}this.elementStyles=this.finalizeStyles(this.styles)}static finalizeStyles(t){let e=[];if(Array.isArray(t)){let s=new Set(t.flat(1/0).reverse());for(let r of s)e.unshift(tt(r))}else t!==void 0&&e.push(tt(t));return e}static _$Eu(t,e){let s=e.attribute;return s===!1?void 0:typeof s=="string"?s:typeof t=="string"?t.toLowerCase():void 0}constructor(){super(),this._$Ep=void 0,this.isUpdatePending=!1,this.hasUpdated=!1,this._$Em=null,this._$Ev()}_$Ev(){this._$ES=new Promise(t=>this.enableUpdating=t),this._$AL=new Map,this._$E_(),this.requestUpdate(),this.constructor.l?.forEach(t=>t(this))}addController(t){(this._$EO??=new Set).add(t),this.renderRoot!==void 0&&this.isConnected&&t.hostConnected?.()}removeController(t){this._$EO?.delete(t)}_$E_(){let t=new Map,e=this.constructor.elementProperties;for(let s of e.keys())this.hasOwnProperty(s)&&(t.set(s,this[s]),delete this[s]);t.size>0&&(this._$Ep=t)}createRenderRoot(){let t=this.shadowRoot??this.attachShadow(this.constructor.shadowRootOptions);return $t(t,this.constructor.elementStyles),t}connectedCallback(){this.renderRoot??=this.createRenderRoot(),this.enableUpdating(!0),this._$EO?.forEach(t=>t.hostConnected?.())}enableUpdating(t){}disconnectedCallback(){this._$EO?.forEach(t=>t.hostDisconnected?.())}attributeChangedCallback(t,e,s){this._$AK(t,s)}_$ET(t,e){let s=this.constructor.elementProperties.get(t),r=this.constructor._$Eu(t,s);if(r!==void 0&&s.reflect===!0){let i=(s.converter?.toAttribute!==void 0?s.converter:M).toAttribute(e,s.type);this._$Em=t,i==null?this.removeAttribute(r):this.setAttribute(r,i),this._$Em=null}}_$AK(t,e){let s=this.constructor,r=s._$Eh.get(t);if(r!==void 0&&this._$Em!==r){let i=s.getPropertyOptions(r),n=typeof i.converter=="function"?{fromAttribute:i.converter}:i.converter?.fromAttribute!==void 0?i.converter:M;this._$Em=r;let l=n.fromAttribute(e,i.type);this[r]=l??this._$Ej?.get(r)??l,this._$Em=null}}requestUpdate(t,e,s,r=!1,i){if(t!==void 0){let n=this.constructor;if(r===!1&&(i=this[t]),s??=n.getPropertyOptions(t),!((s.hasChanged??W)(i,e)||s.useDefault&&s.reflect&&i===this._$Ej?.get(t)&&!this.hasAttribute(n._$Eu(t,s))))return;this.C(t,e,s)}this.isUpdatePending===!1&&(this._$ES=this._$EP())}C(t,e,{useDefault:s,reflect:r,wrapped:i},n){s&&!(this._$Ej??=new Map).has(t)&&(this._$Ej.set(t,n??e??this[t]),i!==!0||n!==void 0)||(this._$AL.has(t)||(this.hasUpdated||s||(e=void 0),this._$AL.set(t,e)),r===!0&&this._$Em!==t&&(this._$Eq??=new Set).add(t))}async _$EP(){this.isUpdatePending=!0;try{await this._$ES}catch(e){Promise.reject(e)}let t=this.scheduleUpdate();return t!=null&&await t,!this.isUpdatePending}scheduleUpdate(){return this.performUpdate()}performUpdate(){if(!this.isUpdatePending)return;if(!this.hasUpdated){if(this.renderRoot??=this.createRenderRoot(),this._$Ep){for(let[r,i]of this._$Ep)this[r]=i;this._$Ep=void 0}let s=this.constructor.elementProperties;if(s.size>0)for(let[r,i]of s){let{wrapped:n}=i,l=this[r];n!==!0||this._$AL.has(r)||l===void 0||this.C(r,void 0,i,l)}}let t=!1,e=this._$AL;try{t=this.shouldUpdate(e),t?(this.willUpdate(e),this._$EO?.forEach(s=>s.hostUpdate?.()),this.update(e)):this._$EM()}catch(s){throw t=!1,this._$EM(),s}t&&this._$AE(e)}willUpdate(t){}_$AE(t){this._$EO?.forEach(e=>e.hostUpdated?.()),this.hasUpdated||(this.hasUpdated=!0,this.firstUpdated(t)),this.updated(t)}_$EM(){this._$AL=new Map,this.isUpdatePending=!1}get updateComplete(){return this.getUpdateComplete()}getUpdateComplete(){return this._$ES}shouldUpdate(t){return!0}update(t){this._$Eq&&=this._$Eq.forEach(e=>this._$ET(e,this[e])),this._$EM()}updated(t){}firstUpdated(t){}};$.elementStyles=[],$.shadowRootOptions={mode:"open"},$[H("elementProperties")]=new Map,$[H("finalized")]=new Map,Gt?.({ReactiveElement:$}),(B.reactiveElementVersions??=[]).push("2.1.2");var at=globalThis,yt=o=>o,V=at.trustedTypes,bt=V?V.createPolicy("lit-html",{createHTML:o=>o}):void 0,Ct="$lit$",y=`lit$${Math.random().toFixed(9).slice(2)}$`,Rt="?"+y,Yt=`<${Rt}>`,E=document,k=()=>E.createComment(""),U=o=>o===null||typeof o!="object"&&typeof o!="function",lt=Array.isArray,Jt=o=>lt(o)||typeof o?.[Symbol.iterator]=="function",et=`[ 	
+\f\r]`,O=/<(?:(!--|\/[^a-zA-Z])|(\/?[a-zA-Z][^>\s]*)|(\/?$))/g,At=/-->/g,xt=/>/g,x=RegExp(`>|${et}(?:([^\\s"'>=/]+)(${et}*=${et}*(?:[^ 	
+\f\r"'\`<>=]|("|')|))|$)`,"g"),St=/'/g,Et=/"/g,Tt=/^(?:script|style|textarea|title)$/i,ct=o=>(t,...e)=>({_$litType$:o,strings:t,values:e}),p=ct(1),pe=ct(2),ue=ct(3),w=Symbol.for("lit-noChange"),c=Symbol.for("lit-nothing"),wt=new WeakMap,S=E.createTreeWalker(E,129);function Pt(o,t){if(!lt(o)||!o.hasOwnProperty("raw"))throw Error("invalid template strings array");return bt!==void 0?bt.createHTML(t):t}var Zt=(o,t)=>{let e=o.length-1,s=[],r,i=t===2?"<svg>":t===3?"<math>":"",n=O;for(let l=0;l<e;l++){let a=o[l],u,h,d=-1,f=0;for(;f<a.length&&(n.lastIndex=f,h=n.exec(a),h!==null);)f=n.lastIndex,n===O?h[1]==="!--"?n=At:h[1]!==void 0?n=xt:h[2]!==void 0?(Tt.test(h[2])&&(r=RegExp("</"+h[2],"g")),n=x):h[3]!==void 0&&(n=x):n===x?h[0]===">"?(n=r??O,d=-1):h[1]===void 0?d=-2:(d=n.lastIndex-h[2].length,u=h[1],n=h[3]===void 0?x:h[3]==='"'?Et:St):n===Et||n===St?n=x:n===At||n===xt?n=O:(n=x,r=void 0);let v=n===x&&o[l+1].startsWith("/>")?" ":"";i+=n===O?a+Yt:d>=0?(s.push(u),a.slice(0,d)+Ct+a.slice(d)+y+v):a+y+(d===-2?l:v)}return[Pt(o,i+(o[e]||"<?>")+(t===2?"</svg>":t===3?"</math>":"")),s]},L=class o{constructor({strings:t,_$litType$:e},s){let r;this.parts=[];let i=0,n=0,l=t.length-1,a=this.parts,[u,h]=Zt(t,e);if(this.el=o.createElement(u,s),S.currentNode=this.el.content,e===2||e===3){let d=this.el.content.firstChild;d.replaceWith(...d.childNodes)}for(;(r=S.nextNode())!==null&&a.length<l;){if(r.nodeType===1){if(r.hasAttributes())for(let d of r.getAttributeNames())if(d.endsWith(Ct)){let f=h[n++],v=r.getAttribute(d).split(y),z=/([.?@])?(.*)/.exec(f);a.push({type:1,index:i,name:z[2],strings:v,ctor:z[1]==="."?rt:z[1]==="?"?ot:z[1]==="@"?it:P}),r.removeAttribute(d)}else d.startsWith(y)&&(a.push({type:6,index:i}),r.removeAttribute(d));if(Tt.test(r.tagName)){let d=r.textContent.split(y),f=d.length-1;if(f>0){r.textContent=V?V.emptyScript:"";for(let v=0;v<f;v++)r.append(d[v],k()),S.nextNode(),a.push({type:2,index:++i});r.append(d[f],k())}}}else if(r.nodeType===8)if(r.data===Rt)a.push({type:2,index:i});else{let d=-1;for(;(d=r.data.indexOf(y,d+1))!==-1;)a.push({type:7,index:i}),d+=y.length-1}i++}}static createElement(t,e){let s=E.createElement("template");return s.innerHTML=t,s}};function T(o,t,e=o,s){if(t===w)return t;let r=s!==void 0?e._$Co?.[s]:e._$Cl,i=U(t)?void 0:t._$litDirective$;return r?.constructor!==i&&(r?._$AO?.(!1),i===void 0?r=void 0:(r=new i(o),r._$AT(o,e,s)),s!==void 0?(e._$Co??=[])[s]=r:e._$Cl=r),r!==void 0&&(t=T(o,r._$AS(o,t.values),r,s)),t}var st=class{constructor(t,e){this._$AV=[],this._$AN=void 0,this._$AD=t,this._$AM=e}get parentNode(){return this._$AM.parentNode}get _$AU(){return this._$AM._$AU}u(t){let{el:{content:e},parts:s}=this._$AD,r=(t?.creationScope??E).importNode(e,!0);S.currentNode=r;let i=S.nextNode(),n=0,l=0,a=s[0];for(;a!==void 0;){if(n===a.index){let u;a.type===2?u=new N(i,i.nextSibling,this,t):a.type===1?u=new a.ctor(i,a.name,a.strings,this,t):a.type===6&&(u=new nt(i,this,t)),this._$AV.push(u),a=s[++l]}n!==a?.index&&(i=S.nextNode(),n++)}return S.currentNode=E,r}p(t){let e=0;for(let s of this._$AV)s!==void 0&&(s.strings!==void 0?(s._$AI(t,s,e),e+=s.strings.length-2):s._$AI(t[e])),e++}},N=class o{get _$AU(){return this._$AM?._$AU??this._$Cv}constructor(t,e,s,r){this.type=2,this._$AH=c,this._$AN=void 0,this._$AA=t,this._$AB=e,this._$AM=s,this.options=r,this._$Cv=r?.isConnected??!0}get parentNode(){let t=this._$AA.parentNode,e=this._$AM;return e!==void 0&&t?.nodeType===11&&(t=e.parentNode),t}get startNode(){return this._$AA}get endNode(){return this._$AB}_$AI(t,e=this){t=T(this,t,e),U(t)?t===c||t==null||t===""?(this._$AH!==c&&this._$AR(),this._$AH=c):t!==this._$AH&&t!==w&&this._(t):t._$litType$!==void 0?this.$(t):t.nodeType!==void 0?this.T(t):Jt(t)?this.k(t):this._(t)}O(t){return this._$AA.parentNode.insertBefore(t,this._$AB)}T(t){this._$AH!==t&&(this._$AR(),this._$AH=this.O(t))}_(t){this._$AH!==c&&U(this._$AH)?this._$AA.nextSibling.data=t:this.T(E.createTextNode(t)),this._$AH=t}$(t){let{values:e,_$litType$:s}=t,r=typeof s=="number"?this._$AC(t):(s.el===void 0&&(s.el=L.createElement(Pt(s.h,s.h[0]),this.options)),s);if(this._$AH?._$AD===r)this._$AH.p(e);else{let i=new st(r,this),n=i.u(this.options);i.p(e),this.T(n),this._$AH=i}}_$AC(t){let e=wt.get(t.strings);return e===void 0&&wt.set(t.strings,e=new L(t)),e}k(t){lt(this._$AH)||(this._$AH=[],this._$AR());let e=this._$AH,s,r=0;for(let i of t)r===e.length?e.push(s=new o(this.O(k()),this.O(k()),this,this.options)):s=e[r],s._$AI(i),r++;r<e.length&&(this._$AR(s&&s._$AB.nextSibling,r),e.length=r)}_$AR(t=this._$AA.nextSibling,e){for(this._$AP?.(!1,!0,e);t!==this._$AB;){let s=yt(t).nextSibling;yt(t).remove(),t=s}}setConnected(t){this._$AM===void 0&&(this._$Cv=t,this._$AP?.(t))}},P=class{get tagName(){return this.element.tagName}get _$AU(){return this._$AM._$AU}constructor(t,e,s,r,i){this.type=1,this._$AH=c,this._$AN=void 0,this.element=t,this.name=e,this._$AM=r,this.options=i,s.length>2||s[0]!==""||s[1]!==""?(this._$AH=Array(s.length-1).fill(new String),this.strings=s):this._$AH=c}_$AI(t,e=this,s,r){let i=this.strings,n=!1;if(i===void 0)t=T(this,t,e,0),n=!U(t)||t!==this._$AH&&t!==w,n&&(this._$AH=t);else{let l=t,a,u;for(t=i[0],a=0;a<i.length-1;a++)u=T(this,l[s+a],e,a),u===w&&(u=this._$AH[a]),n||=!U(u)||u!==this._$AH[a],u===c?t=c:t!==c&&(t+=(u??"")+i[a+1]),this._$AH[a]=u}n&&!r&&this.j(t)}j(t){t===c?this.element.removeAttribute(this.name):this.element.setAttribute(this.name,t??"")}},rt=class extends P{constructor(){super(...arguments),this.type=3}j(t){this.element[this.name]=t===c?void 0:t}},ot=class extends P{constructor(){super(...arguments),this.type=4}j(t){this.element.toggleAttribute(this.name,!!t&&t!==c)}},it=class extends P{constructor(t,e,s,r,i){super(t,e,s,r,i),this.type=5}_$AI(t,e=this){if((t=T(this,t,e,0)??c)===w)return;let s=this._$AH,r=t===c&&s!==c||t.capture!==s.capture||t.once!==s.once||t.passive!==s.passive,i=t!==c&&(s===c||r);r&&this.element.removeEventListener(this.name,this,s),i&&this.element.addEventListener(this.name,this,t),this._$AH=t}handleEvent(t){typeof this._$AH=="function"?this._$AH.call(this.options?.host??this.element,t):this._$AH.handleEvent(t)}},nt=class{constructor(t,e,s){this.element=t,this.type=6,this._$AN=void 0,this._$AM=e,this.options=s}get _$AU(){return this._$AM._$AU}_$AI(t){T(this,t)}};var Qt=at.litHtmlPolyfillSupport;Qt?.(L,N),(at.litHtmlVersions??=[]).push("3.3.3");var Dt=(o,t,e)=>{let s=e?.renderBefore??t,r=s._$litPart$;if(r===void 0){let i=e?.renderBefore??null;s._$litPart$=r=new N(t.insertBefore(k(),i),i,void 0,e??{})}return r._$AI(o),r};var ht=globalThis,g=class extends ${constructor(){super(...arguments),this.renderOptions={host:this},this._$Do=void 0}createRenderRoot(){let t=super.createRenderRoot();return this.renderOptions.renderBefore??=t.firstChild,t}update(t){let e=this.render();this.hasUpdated||(this.renderOptions.isConnected=this.isConnected),super.update(t),this._$Do=Dt(e,this.renderRoot,this.renderOptions)}connectedCallback(){super.connectedCallback(),this._$Do?.setConnected(!0)}disconnectedCallback(){super.disconnectedCallback(),this._$Do?.setConnected(!1)}render(){return w}};g._$litElement$=!0,g.finalized=!0,ht.litElementHydrateSupport?.({LitElement:g});var Xt=ht.litElementPolyfillSupport;Xt?.({LitElement:g});(ht.litElementVersions??=[]).push("4.2.2");var te={attribute:!0,type:String,converter:M,reflect:!1,hasChanged:W},ee=(o=te,t,e)=>{let{kind:s,metadata:r}=e,i=globalThis.litPropertyMetadata.get(r);if(i===void 0&&globalThis.litPropertyMetadata.set(r,i=new Map),s==="setter"&&((o=Object.create(o)).wrapped=!0),i.set(e.name,o),s==="accessor"){let{name:n}=e;return{set(l){let a=t.get.call(this);t.set.call(this,l),this.requestUpdate(n,a,o,!0,l)},init(l){return l!==void 0&&this.C(n,void 0,o,l),l}}}if(s==="setter"){let{name:n}=e;return function(l){let a=this[n];t.call(this,l),this.requestUpdate(n,a,o,!0,l)}}throw Error("Unsupported decorator location: "+s)};function Ht(o){return(t,e)=>typeof e=="object"?ee(o,t,e):((s,r,i)=>{let n=r.hasOwnProperty(i);return r.constructor.createProperty(i,s),n?Object.getOwnPropertyDescriptor(r,i):void 0})(o,t,e)}function b(o){return Ht({...o,state:!0,attribute:!1})}var se={title:"Titel",room:"Raum"},re={room:"Ohne Raum: Liste aller Räume. Mit Raum: – / + und Schnellwahl. Alles Weitere im Menüpunkt Heizung."},oe=o=>se[o.name]??o.name,ie=o=>re[o.name]??"",C=class extends g{constructor(){super(...arguments);this.rooms=[]}setConfig(e){this.config={...e}}set hass(e){let s=!this._hass;this._hass=e,s&&this.loadRooms(e)}async loadRooms(e){try{let s=await e.callWS({type:"heating_manager/get"});this.rooms=s.rooms.map(r=>({value:r.name,label:r.name}))}catch{this.rooms=[]}}render(){if(!this.config||!this._hass)return c;let e=[{value:"",label:"Alle Räume (Liste)"},...this.rooms],s=[{name:"title",selector:{text:{}}},{name:"room",selector:{select:{mode:"dropdown",options:e}}}];return p`<ha-form .hass=${this._hass} .schema=${s} .data=${{room:"",...this.config}}
+      .computeLabel=${oe} .computeHelper=${ie} @value-changed=${this.changed}></ha-form>`}changed(e){e.stopPropagation();let s={...this.config,...e.detail.value};s.room||delete s.room,s.title||delete s.title,delete s.show_settings,delete s.show_vacation,this.config=s,this.dispatchEvent(new CustomEvent("config-changed",{detail:{config:s},bubbles:!0,composed:!0}))}};_([b()],C.prototype,"config",2),_([b()],C.prototype,"rooms",2),_([b()],C.prototype,"_hass",2);var Mt=["comfort","eco"],dt={comfort:"Komfort",eco:"Eco"},Ot="#2B8CBE",kt="#9AA1AD",m=o=>o!=null&&o!=="",I=(o,t=1)=>Number(o).toLocaleString("de-DE",{minimumFractionDigits:t===0?0:1,maximumFractionDigits:t}),R=o=>m(o)?`${I(o)}°`:"–",Ut=(o,t,e)=>Math.min(e,Math.max(t,o));var K=(o,t)=>{let e=o?.message;return typeof e=="string"&&e?e:t};var Lt={heat:{color:"#E8701E",label:"Heizt"},hold:{color:"#E8A33D",label:"Hält"},ok:{color:"#2F9E6E",label:"Erreicht"},wait:{color:"#6E7BB8",label:"Wartet"},slow:{color:"#C2410C",label:"Wird nicht warm",short:"Nicht warm"},air:{color:"#9AA1AD",label:"Fenster offen"},off:{color:"#9AA1AD",label:"Plan aus"},warn:{color:"#D93F3F",label:"Störung"}},G=(o,t)=>m(t)?t:o.manual&&m(o.manual.target)?o.manual.target:o.target,pt=(o,t=G(o))=>{if(o.problem)return"warn";if(!o.active)return"off";if(o.paused)return"air";if(o.underheat)return"slow";let e=m(o.current_temperature)&&m(t)&&o.current_temperature<t-.3;return m(o.valve)?o.valve>5?e?"heat":"hold":e?"wait":"ok":e?"heat":"ok"},Nt=(o,t)=>Ut(Math.round((Number(o)+.5*t)*2)/2,5,30);var Y=class{constructor(t,e,s){this.onData=e;this.onError=s;this.connected=!1;t.addController(this)}setHass(t){this.hass=t,this.open()}hostConnected(){this.connected=!0,this.open()}hostDisconnected(){this.connected=!1;let t=this.current;this.current=void 0,t?.stop?.then(e=>e()).catch(()=>{})}open(){if(!this.hass||!this.connected||this.current)return;let t={};this.current=t,t.stop=this.hass.connection.subscribeMessage(e=>{this.current===t&&this.onData(e)},{type:"heating_manager/subscribe"}),t.stop.catch(e=>{this.current===t&&this.onError(K(e,"Heizung ist nicht erreichbar"))})}};var J=class{constructor(t,e,s=700){this.pending=new Map;this.send=t,this.changed=e,this.delay=s}get(t){return this.pending.get(t)?.value}set(t,e){clearTimeout(this.pending.get(t)?.timer);let s={value:e};s.timer=setTimeout(async()=>{try{await this.send(t,e)}finally{this.pending.get(t)===s&&this.pending.delete(t),this.changed()}},this.delay),this.pending.set(t,s),this.changed()}};var ut={comfort:"var(--heating-manager-comfort, #E8701E)",eco:"var(--heating-manager-eco, #2F9E6E)"},A=class extends g{constructor(){super(...arguments);this.error="";this.subscription=new Y(this,e=>{this.data=e,this.error=""},e=>this.error=e);this.targets=new J((e,s)=>this.send({type:"heating_manager/set_manual",room_id:e,target:s}),()=>this.requestUpdate())}setConfig(e){this.config=e??{}}set hass(e){this._hass=e,this.subscription.setHass(e)}getCardSize(){return this.config?.room?4:5}getGridOptions(){return{columns:6,min_columns:4}}static getStubConfig(){return{title:"Heizung"}}static getConfigElement(){return document.createElement("heating-manager-card-editor")}async send(e){try{this.data=await this._hass?.callWS(e),this.error=""}catch(s){this.error=K(s,"Fehler")}}open(e){history.pushState(null,"",`/heizung#room=${encodeURIComponent(e.id)}`),window.dispatchEvent(new CustomEvent("location-changed"))}render(){if(!this.config)return c;let{config:e,data:s,error:r}=this;return p`<ha-card>
+      ${e.room?c:this.header(e.title,s)}
+      ${s?.vacation.active?p`<div class="vac">Urlaub – alle Räume ${I(s.vacation.temperature??16)}°</div>`:c}
+      ${r?p`<div class="msg" role="alert">${r}</div>`:c}
+      ${s?e.room?this.single(s,e.room,e.title):this.list(s):r?c:p`<div class="msg">Lade …</div>`}
+    </ha-card>`}header(e,s){let r=s?.rooms.filter(n=>["heat","hold"].includes(pt(n))).length??0,i=s?.outdoor.temperature;return p`<div class="hd">
+      ${e?p`<h2>${e}</h2>`:p`<span></span>`}
+      ${s?p`<span class="sub">${r} heizen${m(i)?` · außen ${I(i)} °C`:""}</span>`:c}
+    </div>`}status(e){let{color:s,label:r,short:i}=Lt[pt(e,G(e,this.targets.get(e.id)))];return p`<span class="st"><span class="dot" style="background:${s}"></span>${i??r}</span>`}list(e){if(!e.rooms.length)return p`<div class="msg">Noch kein Raum eingerichtet.</div>`;let s=r=>r.paused?"Fenster offen":r.manual?`Von Hand ${R(r.manual.target)}`:m(r.target)?`Soll ${R(r.target)}`:"";return p`<div class="list">${e.rooms.map(r=>p`<button class="row" aria-label="${r.name} öffnen" @click=${()=>this.open(r)}>
+      <span class="bar" style="background:${r.stage?ut[r.stage]:kt}"></span>
+      <span class="nm"><span class="n">${r.name}</span><span class="nt">${s(r)}</span></span>
+      <span class="ist">${R(r.current_temperature)}</span>
+      ${this.status(r)}
+    </button>`)}</div>`}single(e,s,r){let i=e.rooms.find(h=>[h.id,h.name,h.slug].includes(s));if(!i)return p`<div class="msg">Raum „${s}“ nicht gefunden.</div>`;let n=this.targets.get(i.id),l=G(i,n),a=h=>this.targets.set(i.id,Nt(l,h)),u=i.reason==="vacation"?p` · <span style="color:${Ot}">Urlaub</span>`:i.stage?p` · <span style="color:${ut[i.stage]}">${dt[i.stage]}</span>`:c;return p`<div class="one">
+      <div class="oh"><button class="nmb" @click=${()=>this.open(i)}>${r||i.name} ›</button>${this.status(i)}</div>
       <div class="ctl">
-        <button class="pm" data-act="soll:-1" aria-label="Solltemperatur senken">–</button>
-        <div class="val"><div class="ist">${has(r.current_temperature) ? `${num(r.current_temperature)}°` : "–"}</div>
-          <div class="soll">${manual ? "Manuell" : "Soll"} <b>${has(t) ? `${num(t)}°` : "–"}</b>${r.reason === "vacation" ? ` · <span style="color:#2B8CBE">Urlaub</span>` : r.stage ? ` · <span style="color:${STAGE_COLOR[r.stage]}">${STAGE_LABEL[r.stage]}</span>` : ""}</div></div>
-        <button class="pm" data-act="soll:1" aria-label="Solltemperatur erhöhen">+</button>
+        <button class="pm" aria-label="Solltemperatur senken" @click=${()=>a(-1)}>–</button>
+        <div class="val">
+          <div class="ist">${R(i.current_temperature)}</div>
+          <div class="soll">${m(n)||i.manual?"Manuell":"Soll"} <b>${R(l)}</b>${u}</div>
+        </div>
+        <button class="pm" aria-label="Solltemperatur erhöhen" @click=${()=>a(1)}>+</button>
       </div>
-      ${r.manual ? `<button class="reset" data-act="reset">Zurück zum Plan (${has(r.target) ? `${num(r.target)}°` : "–"})</button>` : ""}
-      <div class="quick">${quick}</div>
-    </div>`;
-  }
+      ${i.manual?p`<button class="reset" @click=${()=>this.send({type:"heating_manager/reset_manual",room_id:i.id})}>Zurück zum Plan (${R(i.target)})</button>`:c}
+      <div class="quick">${Mt.map(h=>p`<button class="qs" style="--c:${ut[h]}"
+        @click=${()=>this.send({type:"heating_manager/set_manual",room_id:i.id,stage:h})}>${dt[h]}</button>`)}</div>
+    </div>`}};A.styles=X`
+    ha-card { padding: 16px; }
+    button { font: inherit; color: inherit; cursor: pointer; }
+    button:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+    .hd { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+    h2 { margin: 0; font-size: 17px; font-weight: 600; }
+    .sub { font-size: 13px; color: var(--secondary-text-color); }
+    .vac { margin: 6px 0; padding: 8px 12px; border-radius: 10px; font-size: 13px; background: color-mix(in srgb, #2f9e6e 14%, transparent); color: color-mix(in srgb, #1f7a55 65%, var(--primary-text-color)); }
+    .msg { padding: 16px 0; color: var(--secondary-text-color); }
+    .row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 6px 0; border: none; border-top: 1px solid var(--divider-color, #eef0f3); background: none; text-align: left; }
+    .row:first-child { border-top: none; }
+    .bar { width: 4px; height: 30px; border-radius: 2px; flex: none; }
+    .nm { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+    .n { font-size: 15px; font-weight: 500; }
+    .nt { font-size: 12px; color: var(--secondary-text-color); }
+    .row .ist { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .st { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--secondary-text-color); white-space: nowrap; }
+    .row .st { min-width: 84px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+    .one { display: flex; flex-direction: column; gap: 12px; }
+    .oh { display: flex; justify-content: space-between; align-items: center; }
+    .nmb { border: none; background: none; padding: 0; font-size: 16px; font-weight: 600; }
+    .ctl { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .pm { width: 52px; height: 52px; border-radius: 50%; border: 1px solid var(--divider-color, #dadde3); background: var(--card-background-color, #fff); font-size: 24px; }
+    .val { text-align: center; }
+    .val .ist { font-size: 40px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
+    .soll { font-size: 13px; color: var(--secondary-text-color); margin-top: 6px; }
+    .soll b { color: var(--primary-text-color); }
+    .reset { border: none; background: color-mix(in srgb, #7c5cd6 15%, transparent); color: color-mix(in srgb, #6a4bc4 65%, var(--primary-text-color)); border-radius: 10px; min-height: 38px; font-weight: 600; }
+    .quick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .qs { min-height: 42px; border-radius: 12px; border: 1px solid var(--divider-color, #dadde3); background: var(--card-background-color, #fff); font-weight: 600; }
+    .qs:hover { border-color: var(--c); color: var(--c); }
+  `,_([b()],A.prototype,"config",2),_([b()],A.prototype,"data",2),_([b()],A.prototype,"error",2);Z("heating-manager-card",A);Z("heating-manager-card-editor",C);window.customCards??=[];window.customCards.some(o=>o.type==="heating-manager-card")||window.customCards.push({type:"heating-manager-card",name:"Heizung",description:"Alle Räume auf einen Blick oder ein Raum mit – / + (alles Weitere im Menüpunkt Heizung)",preview:!0});mt("HEATING-MANAGER-CARD");
+/*! Bundled license information:
 
-  _style() {
-    return `<style>
-      ha-card { padding:16px; }
-      button { font:inherit; color:inherit; cursor:pointer; }
-      button:focus-visible { outline:2px solid var(--primary-color); outline-offset:2px; }
-      .hd { display:flex; justify-content:space-between; align-items:baseline; gap:8px; margin-bottom:4px; }
-      h2 { margin:0; font-size:17px; font-weight:600; } .sub { font-size:13px; color:var(--secondary-text-color); }
-      .vac { margin:6px 0; padding:8px 12px; border-radius:10px; font-size:13px; background:color-mix(in srgb, #2F9E6E 14%, transparent); color:color-mix(in srgb, #1F7A55 65%, var(--primary-text-color)); }
-      .msg { padding:16px 0; color:var(--secondary-text-color); }
-      .row { display:flex; align-items:center; gap:12px; width:100%; min-height:52px; padding:6px 0; border:none; border-top:1px solid var(--divider-color,#eef0f3); background:none; text-align:left; }
-      .row:first-child { border-top:none; }
-      .bar { width:4px; height:30px; border-radius:2px; flex:none; }
-      .nm { flex:1; min-width:0; display:flex; flex-direction:column; } .n { font-size:15px; font-weight:500; }
-      .nt { font-size:12px; color:var(--secondary-text-color); }
-      .row .ist { font-size:17px; font-weight:600; font-variant-numeric:tabular-nums; }
-      .st { display:inline-flex; align-items:center; gap:5px; font-size:12px; color:var(--secondary-text-color); white-space:nowrap; } .row .st { min-width:84px; }
-      .dot { width:8px; height:8px; border-radius:50%; flex:none; }
-      .one { display:flex; flex-direction:column; gap:12px; }
-      .oh { display:flex; justify-content:space-between; align-items:center; }
-      .nmb { border:none; background:none; padding:0; font-size:16px; font-weight:600; }
-      .ctl { display:flex; align-items:center; justify-content:space-between; gap:12px; }
-      .pm { width:52px; height:52px; border-radius:50%; border:1px solid var(--divider-color,#dadde3); background:var(--card-background-color,#fff); font-size:24px; }
-      .val { text-align:center; } .val .ist { font-size:40px; font-weight:600; line-height:1; font-variant-numeric:tabular-nums; }
-      .soll { font-size:13px; color:var(--secondary-text-color); margin-top:6px; } .soll b { color:var(--primary-text-color); }
-      .reset { border:none; background:color-mix(in srgb, #7C5CD6 15%, transparent); color:color-mix(in srgb, #6A4BC4 65%, var(--primary-text-color)); border-radius:10px; min-height:38px; font-weight:600; }
-      .quick { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px; }
-      .qs { min-height:42px; border-radius:12px; border:1px solid var(--divider-color,#dadde3); background:var(--card-background-color,#fff); font-weight:600; }
-      .qs:hover { border-color:var(--c); color:var(--c); }
-    </style>`;
-  }
-}
+@lit/reactive-element/css-tag.js:
+  (**
+   * @license
+   * Copyright 2019 Google LLC
+   * SPDX-License-Identifier: BSD-3-Clause
+   *)
 
-class HeatingCardEditor extends HTMLElement {
-  setConfig(config) {
-    this._config = { ...config };
-    this._render();
-  }
+@lit/reactive-element/reactive-element.js:
+lit-html/lit-html.js:
+lit-element/lit-element.js:
+@lit/reactive-element/decorators/custom-element.js:
+@lit/reactive-element/decorators/property.js:
+@lit/reactive-element/decorators/state.js:
+@lit/reactive-element/decorators/event-options.js:
+@lit/reactive-element/decorators/base.js:
+@lit/reactive-element/decorators/query.js:
+@lit/reactive-element/decorators/query-all.js:
+@lit/reactive-element/decorators/query-async.js:
+@lit/reactive-element/decorators/query-assigned-nodes.js:
+  (**
+   * @license
+   * Copyright 2017 Google LLC
+   * SPDX-License-Identifier: BSD-3-Clause
+   *)
 
-  set hass(hass) {
-    const first = !this._hass;
-    this._hass = hass;
-    if (this._form) this._form.hass = hass;
-    if (first) this._loadRooms();
-  }
+lit-html/is-server.js:
+  (**
+   * @license
+   * Copyright 2022 Google LLC
+   * SPDX-License-Identifier: BSD-3-Clause
+   *)
 
-  async _loadRooms() {
-    try {
-      const data = await this._hass.callWS({ type: "heating_manager/get" });
-      this._rooms = (data.rooms || []).map((r) => ({ value: r.name, label: r.name }));
-    } catch (e) {
-      this._rooms = [];
-    }
-    this._render();
-  }
-
-  _render() {
-    if (!this._config) return;
-    if (!this._form) {
-      this._form = document.createElement("ha-form");
-      this._form.computeLabel = (s) => ({ title: "Titel", room: "Raum" }[s.name] || s.name);
-      this._form.computeHelper = (s) =>
-        ({ room: "Ohne Raum: Liste aller Räume. Mit Raum: – / + und Schnellwahl. Alles Weitere im Menüpunkt Heizung." }[s.name] || "");
-      this._form.addEventListener("value-changed", (ev) => {
-        const cfg = { ...this._config, ...ev.detail.value };
-        if (!cfg.room) delete cfg.room;
-        if (!cfg.title) delete cfg.title;
-        delete cfg.show_settings;
-        delete cfg.show_vacation;
-        this._config = cfg;
-        this.dispatchEvent(new CustomEvent("config-changed", { detail: { config: cfg }, bubbles: true, composed: true }));
-      });
-      this.appendChild(this._form);
-    }
-    this._form.hass = this._hass;
-    this._form.schema = [
-      { name: "title", selector: { text: {} } },
-      { name: "room", selector: { select: { mode: "dropdown", options: [{ value: "", label: "Alle Räume (Liste)" }, ...(this._rooms || [])] } } },
-    ];
-    this._form.data = { room: "", ...this._config };
-  }
-}
-
-if (!customElements.get("heating-manager-card")) customElements.define("heating-manager-card", HeatingCard);
-if (!customElements.get("heating-manager-card-editor")) customElements.define("heating-manager-card-editor", HeatingCardEditor);
-window.customCards = window.customCards || [];
-if (!window.customCards.some((c) => c.type === "heating-manager-card")) {
-  window.customCards.push({
-    type: "heating-manager-card",
-    name: "Heizung",
-    description: "Alle Räume auf einen Blick oder ein Raum mit – / + (alles Weitere im Menüpunkt Heizung)",
-    preview: true,
-  });
-}
-console.info(`%c HEATING-MANAGER-CARD %c ${HP_VERSION} `, "background:#E8701E;color:#fff", "background:#333;color:#fff");
+@lit/reactive-element/decorators/query-assigned-elements.js:
+  (**
+   * @license
+   * Copyright 2021 Google LLC
+   * SPDX-License-Identifier: BSD-3-Clause
+   *)
+*/

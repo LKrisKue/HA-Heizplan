@@ -17,5 +17,5 @@
   "issue_tracker": "https://github.com/LKrisKue/ha-heating-manager/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "1.6.0"
+  "version": "1.7.0"
 }

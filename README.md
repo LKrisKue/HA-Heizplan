@@ -102,6 +102,24 @@ Geräte & Dienste → Heizung → ⋮ → **Diagnosedaten herunterladen**.
 ```bash
 pip install pytest
 python -m pytest -q tests
-node --check custom_components/heating_manager/frontend/heating-manager-card.js
-node --check custom_components/heating_manager/frontend/heating-manager-panel.js
 ```
+
+Panel und Karte sind in **Lit + TypeScript** geschrieben. Der Quelltext liegt in `frontend/src`, gebaut wird nach
+`custom_components/heating_manager/frontend/` (Node ab 22.18):
+
+```bash
+cd frontend
+npm ci
+npm run check   # Typprüfung, Tests, Bauen
+npm run watch   # beim Entwickeln: baut bei jeder Änderung neu
+```
+
+Die gebauten Dateien gehören mit ins Repository, weil der Marketplace (HACS) sie unverändert herunterlädt. GitHub
+prüft bei jedem Push, ob sie zum Quelltext passen. Die Version steht in `manifest.json` und `const.py`; nach einer
+Änderung dort neu bauen.
+
+| Ordner | Inhalt |
+|---|---|
+| `src/shared` | Datentypen, Formate, Raumzustand, Verbindung zu Home Assistant – für Panel und Karte |
+| `src/panel` | Menüpunkt „Heizung“: ein Element je Bereich, gemeinsamer Zustand in `store.ts` |
+| `src/card` | Dashboard-Karte und ihr Editor |
