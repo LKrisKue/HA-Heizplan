@@ -8,6 +8,7 @@ import { StoreElement } from "./store-element.ts";
 import { baseStyles } from "./styles.ts";
 
 const HOURS_6 = 6 * 3600e3;
+const VALVE_TICKS = [0, 25, 50, 75, 100]; // rechte Achse in %
 
 /** Verlauf der letzten 24 Stunden: Ist, Soll, Ventil und Fensterpausen. */
 class HeatingHistory extends StoreElement {
@@ -53,7 +54,7 @@ class HeatingHistory extends StoreElement {
 
     const W = clamp(this.width, 300, 1600);
     const H = W < 500 ? 190 : 230;
-    const [left, right, top, bottom] = [34, W - (r.valve_entity ? 38 : 8), 10, H - 24];
+    const [left, right, top, bottom] = [34, W - (r.valve_entity ? 42 : 8), 10, H - 24];
     let lo = Math.floor((Math.min(...values) - 0.5) * 2) / 2;
     let hi = Math.ceil((Math.max(...values) + 0.5) * 2) / 2;
     if (hi - lo < 3) {
@@ -81,7 +82,10 @@ class HeatingHistory extends StoreElement {
         ${valveArea ? svg`<path d=${valveArea} class="hvalve"></path>` : nothing}
         <path d=${toPath(target, scale, y, true)} class="hsoll"></path>
         <path d=${toPath(current, scale, y, false)} class="hist-line"></path>
-        ${r.valve_entity ? svg`<text x=${right + 4} y=${top + 4} class="hy">100 %</text><text x=${right + 4} y=${bottom + 3} class="hy">0 %</text>` : nothing}
+        ${r.valve_entity
+          ? VALVE_TICKS.map((v) => svg`<line x1=${right} x2=${right + 4} y1=${yValve(v).toFixed(1)} y2=${yValve(v).toFixed(1)} class="hg"></line>
+              <text x=${right + 7} y=${(yValve(v) + 3.5).toFixed(1)} class="hy">${v} %</text>`)
+          : nothing}
       </svg>`;
   }
 
