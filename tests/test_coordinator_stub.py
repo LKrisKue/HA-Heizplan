@@ -1006,3 +1006,222 @@ def test_valve_hours_weight_changing_openings_and_survive_restart(env):
     saved = c._serialize()
     c2_rooms = saved["rooms"]["r1"]["heat"]
     assert c2_rooms["valve_seconds"] == round(room.valve_seconds)
+
+
+# ---------------------------------------------------------------- 1.8: Vorheizen, Vergleich, Schimmel, Lüften
+
+
+def _climate_env(env, start):
+    """Raum mit Raumfühlern und Außenwerten; Eco 19 bis 05:30, dann Komfort 21."""
+    clock, hass, c = env
+    c.entry.data.update({"outdoor_temperature_entity": "sensor.aussen", "outdoor_humidity_entity": "sensor.aussen_f",
+                         "notify_script": "script.s", "quiet_start": "00:00", "quiet_end": "00:00"})
+    sub = c.entry.subentries["r1"]
+    sub.data = {**sub.data, "temperature_entity": "sensor.t", "humidity_entity": "sensor.h"}
+    hass.states.d.update({"sensor.t": FakeState("19"), "sensor.h": FakeState("50"),
+                          "sensor.aussen": FakeState("0"), "sensor.aussen_f": FakeState("85")})
+    clock["now"] = start
+    return clock, hass, c
+
+
+def _at(clock, c, when):
+    clock["now"] = when
+    run(c._async_evaluate())
+
+
+def _samples(rate, n=3):
+    return [{"day": "2026-01-01", "rate": rate, "outdoor": 0.0}] * n
+
+
+def test_warmup_is_measured_and_stored(env):
+    clock, hass, c = _climate_env(env, datetime(2026, 1, 12, 4, 0, tzinfo=TZ))
+    run(c.async_start())
+    room = c.rooms["r1"]
+    _at(clock, c, datetime(2026, 1, 12, 5, 0, tzinfo=TZ))  # fester Vorlauf 30 min: noch nicht
+    begin = datetime(2026, 1, 12, 5, 0, tzinfo=TZ) + timedelta(minutes=30 - room.lead + 0)
+    _at(clock, c, begin)
+    assert room.decision.stage == "comfort" and room.warmup
+    hass.states.d["sensor.t"] = FakeState("20")
+    _at(clock, c, begin + timedelta(minutes=20))
+    assert not room.preheat_samples
+    hass.states.d["sensor.t"] = FakeState("20.7")
+    _at(clock, c, begin + timedelta(minutes=34))
+    assert room.preheat_samples == [{"day": "2026-01-12", "rate": 20.0, "outdoor": 0.0}]
+    assert c._serialize()["rooms"]["r1"]["preheat"]["samples"] == room.preheat_samples
+
+
+@pytest.mark.parametrize("disturb", ["window", "manual", "vacation"])
+def test_disturbed_warmup_is_not_learned(env, disturb):
+    clock, hass, c = _climate_env(env, datetime(2026, 1, 12, 4, 0, tzinfo=TZ))
+    run(c.async_start())
+    room = c.rooms["r1"]
+    _at(clock, c, datetime(2026, 1, 12, 5, 0, tzinfo=TZ))
+    assert room.warmup
+    if disturb == "window":
+        hass.states.d["binary_sensor.bad_fenster"] = FakeState("on")
+    elif disturb == "manual":
+        run(c.async_set_manual("r1", target=23))
+    else:
+        run(c.async_set_vacation(True))
+    hass.states.d["sensor.t"] = FakeState("21")
+    _at(clock, c, datetime(2026, 1, 12, 5, 20, tzinfo=TZ))
+    assert room.warmup is None and room.preheat_samples == []
+
+
+def test_learned_preheat_starts_in_time_and_keeps_going(env):
+    clock, hass, c = _climate_env(env, datetime(2026, 1, 12, 3, 0, tzinfo=TZ))
+    run(c.async_start())
+    room = c.rooms["r1"]
+    room.preheat_samples = _samples(30)  # 1,7 K × 30 = 51 → 55 min
+    _at(clock, c, datetime(2026, 1, 12, 4, 30, tzinfo=TZ))
+    assert room.decision.stage == "eco"
+    info = c.as_dict()["rooms"][0]["preheat"]
+    assert info["learned"] and info["minutes"] == 55 and info["starts"].startswith("2026-01-12T04:35")
+    _at(clock, c, datetime(2026, 1, 12, 4, 35, tzinfo=TZ))
+    assert temps_set(hass)[-1] == 21.0
+    # Raum wird warm, der Vorlauf wäre jetzt 0: trotzdem nicht zurück auf Eco
+    hass.states.d["sensor.t"] = FakeState("21")
+    for minute in (0, 29):
+        _at(clock, c, datetime(2026, 1, 12, 5, minute, tzinfo=TZ))
+        assert room.decision.stage == "comfort"
+    assert c._serialize()["rooms"]["r1"]["preheat"]["for"].startswith("2026-01-12T05:30")
+    _at(clock, c, datetime(2026, 1, 12, 5, 31, tzinfo=TZ))
+    assert room.decision.stage == "comfort"
+    _at(clock, c, datetime(2026, 1, 12, 8, 0, tzinfo=TZ))
+    assert room.decision.stage == "eco" and room.preheat_for is None
+
+
+def test_third_sample_during_fixed_preheat_does_not_stop_it(env):
+    clock, hass, c = _climate_env(env, datetime(2026, 1, 12, 4, 0, tzinfo=TZ))
+    run(c.async_start())
+    room = c.rooms["r1"]
+    room.preheat_samples = _samples(20, 2)
+    _at(clock, c, datetime(2026, 1, 12, 5, 0, tzinfo=TZ))
+    hass.states.d["sensor.t"] = FakeState("20.8")
+    _at(clock, c, datetime(2026, 1, 12, 5, 20, tzinfo=TZ))
+    assert len(room.preheat_samples) == 3
+    _at(clock, c, datetime(2026, 1, 12, 5, 21, tzinfo=TZ))
+    assert room.decision.stage == "comfort"
+
+
+def test_warm_room_needs_no_preheat_and_switch_uses_fixed_time(env):
+    clock, hass, c = _climate_env(env, datetime(2026, 1, 12, 3, 0, tzinfo=TZ))
+    hass.states.d["sensor.t"] = FakeState("20.9")
+    run(c.async_start())
+    room = c.rooms["r1"]
+    room.preheat_samples = _samples(30)
+    _at(clock, c, datetime(2026, 1, 12, 5, 15, tzinfo=TZ))
+    assert room.decision.stage == "eco"
+    run(c.async_set_preheat_auto("r1", False))
+    assert room.decision.stage == "comfort"  # fester Vorlauf 30 min
+    run(c.async_reset_preheat("r1"))
+    assert room.preheat_samples == []
+
+
+def test_days_are_logged_and_survive_restart(env):
+    clock, hass, c = _climate_env(env, datetime(2026, 1, 12, 0, 0, 5, tzinfo=TZ))
+    run(c.async_start())
+    room = c.rooms["r1"]
+    room.valve_entity = "sensor.v"
+    hass.states.d["sensor.v"] = FakeState("25")
+    t = clock["now"]
+    while t.day == 12:
+        _at(clock, c, t)
+        t += timedelta(minutes=4)
+    _at(clock, c, datetime(2026, 1, 13, 0, 1, tzinfo=TZ))
+    day = room.heat_log["2026-01-12"]
+    assert day["valve"] == pytest.approx(6 * 3600, rel=0.01) and day["seen"] > 23 * 3600 and not day["vacation"]
+    assert c.outdoor_log == {"2026-01-12": 0.0}
+    last = c.stats()["days"][-1]
+    assert last == {"date": "2026-01-12", "outdoor": 0.0, "hours": 6.0, "vacation": False}
+    assert c.stats()["periods"]["7"]["rooms"]["r1"] == {"hours": 6.0, "days": 1, "change": None}
+    c._store.data = c._serialize()
+    run(c.async_start())
+    assert c.rooms["r1"].heat_log["2026-01-12"] == day and c.outdoor_log
+
+
+def test_humidity_limit_follows_wall_and_reminds_only_every_three_hours(env):
+    clock, hass, c = _climate_env(env, datetime(2026, 1, 12, 12, 0, tzinfo=TZ))
+    hass.states.d["sensor.t"] = FakeState("20")
+    run(c.async_start())
+    d = c.as_dict()["rooms"][0]
+    assert d["humidity_limit"] == 55 and d["wall_humidity"] == 73 and d["airing_gain"] > 1
+    hass.states.d["sensor.h"] = FakeState("60")  # unter den festen 65 %, aber an der Wand zu viel
+    run(c._async_evaluate())
+    _at(clock, c, clock["now"] + timedelta(minutes=10))
+    assert c.rooms["r1"].humidity_alert
+    assert "trockener" in _notifies(hass)[-1]["variables"]["message"]
+    for hum, minutes in (("45", 1), ("60", 1), ("60", 11)):
+        hass.states.d["sensor.h"] = FakeState(hum)
+        _at(clock, c, clock["now"] + timedelta(minutes=minutes))
+    assert c.rooms["r1"].humidity_alert and len(_notifies(hass)) == 1
+    _at(clock, c, clock["now"] + timedelta(hours=3))
+    assert len(_notifies(hass)) == 2
+
+
+def test_no_airing_reminder_when_outside_is_more_humid(env):
+    clock, hass, c = _climate_env(env, datetime(2026, 7, 13, 12, 0, tzinfo=TZ))
+    hass.states.d.update({"sensor.t": FakeState("22"), "sensor.h": FakeState("85"),
+                          "sensor.aussen": FakeState("26"), "sensor.aussen_f": FakeState("80")})
+    run(c.async_start())
+    _at(clock, c, clock["now"] + timedelta(minutes=10))
+    room = c.rooms["r1"]
+    assert room.humid and not room.humidity_alert and not room.airing_worth
+    assert _notifies(hass) == []
+
+
+def test_mold_warning_after_six_hours_only(env):
+    clock, hass, c = _climate_env(env, datetime(2026, 1, 12, 10, 0, tzinfo=TZ))
+    hass.states.d["sensor.t"] = FakeState("20")
+    hass.states.d["sensor.h"] = FakeState("62")
+    run(c.async_start())
+    room = c.rooms["r1"]
+    _at(clock, c, clock["now"] + timedelta(hours=5, minutes=50))
+    assert room.humidity_alert and not room.mold_risk
+    _at(clock, c, clock["now"] + timedelta(minutes=11))
+    assert room.mold_risk
+    titles = [n["variables"]["title"] for n in _notifies(hass)]
+    assert titles == ["Bad lüften", "Bad: Schimmelgefahr"]
+    hass.states.d["sensor.h"] = FakeState("45")
+    run(c._async_evaluate())
+    assert not room.mold_risk
+
+
+def test_fixed_humidity_limit_can_be_chosen(env):
+    clock, hass, c = _climate_env(env, datetime(2026, 1, 12, 12, 0, tzinfo=TZ))
+    c.entry.data["humidity_auto"] = False
+    hass.states.d["sensor.h"] = FakeState("62")
+    run(c.async_start())
+    _at(clock, c, clock["now"] + timedelta(hours=7))
+    assert not c.rooms["r1"].humid and not c.rooms["r1"].mold_risk
+    assert c.as_dict()["rooms"][0]["humidity_limit"] == 65
+
+
+def test_airing_result(env):
+    clock, hass, c = _climate_env(env, datetime(2026, 1, 12, 12, 0, tzinfo=TZ))
+    hass.states.d["sensor.t"] = FakeState("20")
+    hass.states.d["sensor.h"] = FakeState("62")
+    run(c.async_start())
+    room, t = c.rooms["r1"], clock["now"]
+
+    def window(state, minute):
+        hass.states.d["binary_sensor.bad_fenster"] = FakeState(state)
+        _at(clock, c, t + timedelta(minutes=minute))
+
+    window("on", 1)
+    window("off", 6)
+    window("on", 8)  # kurz zu und wieder auf: ein Lüften
+    window("off", 11)
+    hass.states.d["sensor.h"] = FakeState("48")
+    window("off", 20)
+    assert room.last_airing is None  # Fühler noch nicht angepasst
+    window("off", 21)
+    assert room.last_airing["minutes"] == 8
+    assert (room.last_airing["before"], room.last_airing["after"], room.last_airing["grams"]) == (62, 48, 2.4)
+    window("on", 30)
+    window("off", 31)
+    window("off", 45)
+    assert room.last_airing["minutes"] == 8  # nur eine Minute offen: kein Lüften
+    c._store.data = c._serialize()
+    run(c.async_start())
+    assert c.rooms["r1"].last_airing["after"] == 48

@@ -35,6 +35,7 @@ def _coordinator(hass: HomeAssistant):
 @callback
 def async_register_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_get)
+    websocket_api.async_register_command(hass, ws_stats)
     websocket_api.async_register_command(hass, ws_set_program)
     websocket_api.async_register_command(hass, ws_set_room)
     websocket_api.async_register_command(hass, ws_set_vacation)
@@ -58,6 +59,17 @@ def ws_get(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg:
         connection.send_error(msg["id"], "not_loaded", "Heizung ist nicht geladen")
         return
     connection.send_result(msg["id"], coordinator.as_dict())
+
+
+@websocket_api.websocket_command({vol.Required("type"): "heating_manager/stats"})
+@callback
+def ws_stats(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Heizzeit der letzten Wochen."""
+    coordinator = _coordinator(hass)
+    if coordinator is None:
+        connection.send_error(msg["id"], "not_loaded", "Heizung ist nicht geladen")
+        return
+    connection.send_result(msg["id"], coordinator.stats())
 
 
 @websocket_api.require_admin
@@ -92,6 +104,8 @@ async def ws_set_program(
         vol.Optional("temps"): {vol.In(STAGES): vol.All(vol.Coerce(float), vol.Range(min=5, max=30))},
         vol.Optional("lead"): vol.All(vol.Coerce(int), vol.Range(min=0, max=180)),
         vol.Optional("active"): bool,
+        vol.Optional("preheat_auto"): bool,
+        vol.Optional("preheat_reset"): True,
         vol.Optional("window_open_delay"): vol.All(vol.Coerce(int), vol.Range(min=0, max=900)),
         vol.Optional("window_close_delay"): vol.All(vol.Coerce(int), vol.Range(min=0, max=600)),
     }
@@ -109,6 +123,10 @@ async def ws_set_room(
         await coordinator.async_set_temp(rid, stage, value)
     if "lead" in msg:
         await coordinator.async_set_lead(rid, msg["lead"])
+    if "preheat_auto" in msg:
+        await coordinator.async_set_preheat_auto(rid, msg["preheat_auto"])
+    if msg.get("preheat_reset"):
+        await coordinator.async_reset_preheat(rid)
     if "active" in msg:
         await coordinator.async_set_active(rid, msg["active"])
     if "window_open_delay" in msg or "window_close_delay" in msg:

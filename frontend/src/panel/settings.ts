@@ -18,6 +18,12 @@ const MANUAL_HOLD: Candidate[] = [
   { entity_id: "keep", name: "bis Zurückstellen" },
 ];
 
+const WALLS: Candidate[] = [
+  { entity_id: "good", name: "gut gedämmt" },
+  { entity_id: "normal", name: "normal" },
+  { entity_id: "old", name: "Altbau, kalte Wände" },
+];
+
 // Schrittweite, Minimum, Maximum, Vorgabe
 const STEPS = {
   away_delay: [5, 0, 240, 0],
@@ -59,7 +65,7 @@ class HeatingSettings extends StoreElement {
     return row(label, select(items, this.store.cfg?.options[key], (v) => this.set({ [key]: v }), { label }), hint);
   }
 
-  private toggle(key: "airing_auto" | "valve_exercise", on: boolean, label: string, hint: string) {
+  private toggle(key: "airing_auto" | "valve_exercise" | "humidity_auto", on: boolean, label: string, hint: string) {
     return row(label, switchButton(on, label, () => this.set({ [key]: !on })), hint);
   }
 
@@ -93,15 +99,21 @@ class HeatingSettings extends StoreElement {
 
   private airing({ options, candidates }: HeatingConfig) {
     const auto = options.airing_auto !== false;
+    const wallLimit = options.humidity_auto !== false;
     return html`<section class="card">
       <h2>Lüften &amp; Hinweise</h2>
       ${this.entity("outdoor_temperature_entity", "Außentemperatur", candidates.temperature)}
-      ${this.entity("outdoor_humidity_entity", "Außenfeuchte", candidates.humidity)}
+      ${this.entity("outdoor_humidity_entity", "Außenfeuchte", candidates.humidity, "damit Lüften nur empfohlen wird, wenn es hilft")}
       ${this.toggle("airing_auto", auto, "Lüftdauer nach Außentemperatur", "≤0 °C 5 min · ≤5 °C 8 · ≤10 °C 10 · ≤15 °C 15 · sonst 20 min")}
       ${auto ? nothing : this.step("window_alert_minutes", "Fenster offen: erinnern nach", "min")}
       ${this.step("window_alert_below", "Nur wenn draußen unter", "°C")}
-      ${this.step("humidity_threshold", "Lüften bei Feuchte über", "%")}
-      ${this.step("humidity_minutes", "…mindestens", "min")}
+      ${this.toggle("humidity_auto", wallLimit, "Schimmelschutz", "Feuchtegrenze nach Raum- und Außentemperatur statt fest")}
+      ${wallLimit
+        ? row("Außenwände", select(WALLS, options.wall_insulation || "normal", (v) => this.set({ wall_insulation: v }), { allowEmpty: false, label: "Außenwände" }),
+            options.outdoor_temperature_entity ? "je kälter die Wand, desto früher der Hinweis" : html`<b class="alert">Braucht einen Fühler für die Außentemperatur</b>`)
+        : nothing}
+      ${wallLimit && options.outdoor_temperature_entity ? nothing : this.step("humidity_threshold", "Lüften bei Feuchte über", "%")}
+      ${this.step("humidity_minutes", "Hinweis, wenn zu feucht seit", "min")}
       <div class="row"><div>Ruhezeit</div><span class="wrap">${this.time("quiet_start", "Ruhezeit ab")} bis ${this.time("quiet_end", "Ruhezeit bis")}</span></div>
     </section>`;
   }
@@ -178,6 +190,7 @@ class HeatingSettings extends StoreElement {
       .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 16px; align-items: start; }
       h2 { margin: 0 0 4px; font-size: 16px; font-weight: 600; }
       .group { display: flex; align-items: center; gap: 4px; }
+      .alert { color: var(--error-color, #d93f3f); }
       .count { white-space: nowrap; }
     `,
   ];

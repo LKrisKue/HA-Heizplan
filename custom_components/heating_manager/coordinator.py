@@ -26,6 +26,7 @@ from .const import (
     CONF_CLIMATE,
     CONF_CLOSE_DELAY,
     CONF_HOLIDAY_ENTITY,
+    CONF_HUMIDITY_AUTO,
     CONF_HUMIDITY_MINUTES,
     CONF_HUMIDITY_SENSOR,
     CONF_HUMIDITY_THRESHOLD,
@@ -49,12 +50,14 @@ from .const import (
     CONF_MANUAL_HOLD,
     CONF_BATTERY_LOW,
     CONF_VACATION_TEMP,
+    CONF_WALL,
     CONF_WINDOW_ALERT_BELOW,
     CONF_WINDOW_ALERT_MINUTES,
     CONF_WINDOWS,
     DEFAULT_AIRING_AUTO,
     DEFAULT_AWAY_DELAY,
     DEFAULT_CLOSE_DELAY,
+    DEFAULT_HUMIDITY_AUTO,
     DEFAULT_HUMIDITY_MINUTES,
     DEFAULT_HUMIDITY_THRESHOLD,
     DEFAULT_LEAD,
@@ -67,6 +70,12 @@ from .const import (
     DEFAULT_MANUAL_HOLD,
     DEFAULT_BATTERY_LOW,
     DEFAULT_VACATION_TEMP,
+    DEFAULT_WALL,
+    AIRING_MIN_SECONDS,
+    AIRING_SETTLE_SECONDS,
+    HUMIDITY_PUSH_HOURS,
+    MOLD_HOURS,
+    OUTDOOR_SMOOTH_HOURS,
     MANUAL_GRACE_SECONDS,
     VALVE_OPEN_PERCENT,
     UNDERHEAT_GAP,
@@ -88,6 +97,7 @@ from .const import (
     VALVE_EXERCISE_TEMP,
     VALVE_EXERCISE_WEEKDAY,
 )
+from . import heatlog, moisture, preheat
 from .logic import (
     DAYS,
     DEFAULT_TEMPS,
@@ -101,6 +111,7 @@ from .logic import (
     next_change,
     parse_program,
     program_to_raw,
+    stage_at,
     window_step,
 )
 
@@ -185,6 +196,29 @@ class RoomRuntime:
     heat_open: bool = False
     heat_valve: float = 0.0  # Ventilstellung beim letzten Zählen
     valve_seconds: float = 0.0  # Sekunden × Öffnung (Anteil): Stunden „voll offen“
+    seen_seconds: float = 0.0  # so lange lag heute eine Ventilstellung vor
+    heat_known: bool = False
+    heat_vacation: bool = False  # heute war (zeitweise) Urlaub
+    heat_log: heatlog.DayLog = field(default_factory=dict)  # vergangene Tage
+    # Vorheizen
+    preheat_auto: bool = True
+    preheat_samples: list[dict[str, Any]] = field(default_factory=list)
+    preheat_minutes: int = 0  # Vorlauf, der gerade gelten würde
+    preheat_for: datetime | None = None  # für diesen Wechsel läuft das Vorheizen schon
+    warmup: dict[str, Any] | None = None  # laufende Messung: since, start, target, outdoor
+    # Feuchte an der Wand und Lüften
+    air_temperature: float | None = None
+    wall_humidity: float | None = None
+    humidity_limit: float | None = None
+    airing_gain: float | None = None  # g/m³ trockenere Außenluft
+    airing_worth: bool = True
+    humid: bool = False  # zu feucht, egal ob Lüften gerade hilft
+    humidity_pushed_at: datetime | None = None
+    mold_since: datetime | None = None
+    mold_risk: bool = False
+    mold_notified: bool = False
+    airing: dict[str, Any] | None = None  # laufendes Lüften
+    last_airing: dict[str, Any] | None = None
 
 
 class HeatingCoordinator:
@@ -211,6 +245,13 @@ class HeatingCoordinator:
         self._listeners: list[Callable[[], None]] = []
         self._unsubs: list[Callable[[], None]] = []
         self._last_periodic_save: datetime | None = None
+        # Außentemperatur: träge nachgeführt (Wände) und als Tagesmittel (Vergleich)
+        self.outdoor_smooth: float | None = None
+        self.outdoor_log: dict[str, float] = {}
+        self._outdoor_last: datetime | None = None
+        self._outdoor_day: str | None = None
+        self._outdoor_sum = 0.0
+        self._outdoor_seconds = 0.0
         # Auswertungen nacheinander: sonst sieht eine zweite Auswertung den gerade geschriebenen
         # Wert am Thermostat, bevor die erste ihn als geschrieben vermerkt hat (→ falscher Handwert)
         self._eval_lock = asyncio.Lock()
@@ -299,6 +340,15 @@ class HeatingCoordinator:
         return int(self._conf.get(CONF_HUMIDITY_MINUTES, DEFAULT_HUMIDITY_MINUTES))
 
     @property
+    def humidity_auto(self) -> bool:
+        return bool(self._conf.get(CONF_HUMIDITY_AUTO, DEFAULT_HUMIDITY_AUTO))
+
+    @property
+    def wall_factor(self) -> float:
+        key = str(self._conf.get(CONF_WALL, DEFAULT_WALL))
+        return moisture.WALL_FACTOR.get(key, moisture.WALL_FACTOR[DEFAULT_WALL])
+
+    @property
     def manual_hold(self) -> str:
         return str(self._conf.get(CONF_MANUAL_HOLD, DEFAULT_MANUAL_HOLD))
 
@@ -363,6 +413,12 @@ class HeatingCoordinator:
         self.vacation_active = bool(vac.get("active", False))
         self.vacation_until = None  # seit 0.2.1 kein Enddatum mehr: an bis zum Ausschalten
         self.room_order = list(stored.get("room_order", []))
+        outdoor = stored.get("outdoor") or {}
+        self.outdoor_smooth = outdoor.get("smooth")
+        self.outdoor_log = dict(outdoor.get("log") or {})
+        self._outdoor_day = outdoor.get("day")
+        self._outdoor_sum = float(outdoor.get("sum", 0))
+        self._outdoor_seconds = float(outdoor.get("seconds", 0))
 
         self.rooms = {}
         for subentry_id, sub in self.entry.subentries.items():
@@ -412,8 +468,16 @@ class HeatingCoordinator:
                     room.heat_day = date.fromisoformat(heat["day"])
                     room.heat_seconds = float(heat.get("seconds", 0))
                     room.valve_seconds = float(heat.get("valve_seconds", 0))
+                    room.seen_seconds = float(heat.get("seen", 0))
+                    room.heat_vacation = bool(heat.get("vacation", False))
                 except ValueError:
                     pass
+            room.heat_log = dict(saved.get("heat_log") or {})
+            pre = saved.get("preheat") or {}
+            room.preheat_auto = bool(pre.get("auto", True))
+            room.preheat_samples = list(pre.get("samples") or [])
+            room.preheat_for = dt_util.parse_datetime(pre["for"]) if pre.get("for") else None
+            room.last_airing = saved.get("last_airing")
             self._find_device_entities(room)
             self.rooms[subentry_id] = room
 
@@ -551,10 +615,23 @@ class HeatingCoordinator:
                     "open_delay": r.open_delay,
                     "close_delay": r.close_delay,
                     "heat": (
-                        {"day": r.heat_day.isoformat(), "seconds": round(r.heat_seconds), "valve_seconds": round(r.valve_seconds)}
+                        {
+                            "day": r.heat_day.isoformat(),
+                            "seconds": round(r.heat_seconds),
+                            "valve_seconds": round(r.valve_seconds),
+                            "seen": round(r.seen_seconds),
+                            "vacation": r.heat_vacation,
+                        }
                         if r.heat_day
                         else None
                     ),
+                    "heat_log": r.heat_log,
+                    "preheat": {
+                        "auto": r.preheat_auto,
+                        "samples": r.preheat_samples,
+                        "for": r.preheat_for.isoformat() if r.preheat_for else None,
+                    },
+                    "last_airing": r.last_airing,
                     "manual": (
                         {
                             "target": r.manual_target,
@@ -574,6 +651,13 @@ class HeatingCoordinator:
                 "until": self.vacation_until.isoformat() if self.vacation_until else None,
             },
             "room_order": self.room_order,
+            "outdoor": {
+                "smooth": self.outdoor_smooth,
+                "log": self.outdoor_log,
+                "day": self._outdoor_day,
+                "sum": round(self._outdoor_sum, 1),
+                "seconds": round(self._outdoor_seconds),
+            },
         }
 
     def _save(self) -> None:
@@ -699,6 +783,7 @@ class HeatingCoordinator:
         self.school_today = now.date() in self.school_days
 
         self.away = self._compute_away(now)
+        self._track_outdoor(now)
 
         for room in self.rooms.values():
             await self._async_evaluate_room(room, now, force)
@@ -734,6 +819,16 @@ class HeatingCoordinator:
                     r.problems,
                     r.window_alert,
                     r.humidity_alert,
+                    r.humid,
+                    r.mold_risk,
+                    round(r.wall_humidity or 0),
+                    round(r.humidity_limit or 0),
+                    round(r.airing_gain or 0, 1),
+                    str(r.last_airing),
+                    r.preheat_auto,
+                    r.preheat_minutes,
+                    r.preheat_for,
+                    len(r.preheat_samples),
                     r.valve,
                     r.airing_minutes,
                     r.exercising,
@@ -784,22 +879,132 @@ class HeatingCoordinator:
                 room.remote_measurement = st.state == "on"
 
     def _count_heat(self, room: RoomRuntime, now: datetime) -> None:
-        """Heizzeit heute = Zeit mit Ventil über VALVE_OPEN_PERCENT.
+        """Heizzeit heute (und je Tag für den Vergleich) = Zeit mit Ventil über VALVE_OPEN_PERCENT.
         Dazu nach Öffnung gewichtet: 1 h bei 10 % zählt 0,1 h „voll offen“."""
         today = now.date()
         if room.heat_day != today:
+            if room.heat_day is not None and room.seen_seconds > 0:
+                room.heat_log[room.heat_day.isoformat()] = {
+                    "valve": round(room.valve_seconds),
+                    "open": round(room.heat_seconds),
+                    "seen": round(room.seen_seconds),
+                    "vacation": room.heat_vacation,
+                }
+                room.heat_log = heatlog.prune(room.heat_log, today)
             room.heat_day = today
             room.heat_seconds = 0.0
             room.valve_seconds = 0.0
+            room.seen_seconds = 0.0
+            room.heat_vacation = False
             room.heat_last = None
-        if room.heat_last is not None and room.heat_open:
+        room.heat_vacation = room.heat_vacation or self.vacation_active
+        if room.heat_last is not None and room.heat_known:
             gap = (now - room.heat_last).total_seconds()
             if 0 < gap <= HEAT_GAP_MAX_SECONDS:
-                room.heat_seconds += gap
-                room.valve_seconds += gap * min(100.0, room.heat_valve) / 100
+                room.seen_seconds += gap
+                if room.heat_open:
+                    room.heat_seconds += gap
+                    room.valve_seconds += gap * min(100.0, room.heat_valve) / 100
         room.heat_last = now
+        room.heat_known = room.valve is not None
         room.heat_open = room.valve is not None and room.valve > VALVE_OPEN_PERCENT
         room.heat_valve = float(room.valve) if room.heat_open else 0.0
+
+    def _track_outdoor(self, now: datetime) -> None:
+        """Außentemperatur träge nachführen (Wände) und als Tagesmittel sammeln (Vergleich)."""
+        day = now.date().isoformat()
+        if self._outdoor_day != day:
+            if self._outdoor_day and self._outdoor_seconds >= heatlog.FULL_DAY_SECONDS:
+                self.outdoor_log[self._outdoor_day] = round(self._outdoor_sum / self._outdoor_seconds, 1)
+                self.outdoor_log = heatlog.prune(self.outdoor_log, now.date())
+            self._outdoor_day = day
+            self._outdoor_sum = 0.0
+            self._outdoor_seconds = 0.0
+        outside = self._read_number(self.outdoor_sensor)
+        if outside is None:
+            self._outdoor_last = None
+            return
+        gap = (now - self._outdoor_last).total_seconds() if self._outdoor_last else 0.0
+        self._outdoor_last = now
+        if self.outdoor_smooth is None:
+            self.outdoor_smooth = outside
+        if 0 < gap <= HEAT_GAP_MAX_SECONDS:
+            self._outdoor_sum += outside * gap
+            self._outdoor_seconds += gap
+        if gap > 0:
+            share = 1 - math.exp(-gap / (OUTDOOR_SMOOTH_HOURS * 3600))
+            self.outdoor_smooth += (outside - self.outdoor_smooth) * share
+
+    def _preheat_lead(self, room: RoomRuntime, now: datetime, change: tuple[datetime, str] | None) -> int:
+        """Vorlauf für `decide`: gelernt oder – solange nichts gelernt ist – der eingestellte Wert.
+
+        Hat das Vorheizen einmal begonnen, läuft es bis zum Wechsel weiter: Der Raum wird dabei
+        wärmer, der berechnete Vorlauf also kürzer, und die Heizung würde sonst wieder abschalten.
+        """
+        school = self._school_for(room)
+        if change is None or room.temps[change[1]] <= room.temps[stage_at(room.program, now, self.holidays, school)]:
+            room.preheat_minutes = 0
+            room.preheat_for = None
+            return 0
+        when, stage = change
+        rate = self.preheat_rate(room)
+        if rate is None or room.current_temperature is None:
+            room.preheat_minutes = room.lead
+        else:
+            room.preheat_minutes = preheat.lead_minutes(rate, room.current_temperature, room.temps[stage])
+        remaining = (when - now).total_seconds() / 60
+        if room.preheat_for != when:
+            room.preheat_for = when if remaining <= room.preheat_minutes else None
+        return math.ceil(remaining) if room.preheat_for else 0
+
+    def preheat_rate(self, room: RoomRuntime) -> float | None:
+        """Gelernte Minuten je Grad beim aktuellen Wetter; None = aus oder noch zu wenig gemessen."""
+        if not room.preheat_auto:
+            return None
+        return preheat.minutes_per_degree(room.preheat_samples, self._read_number(self.outdoor_sensor))
+
+    def _learn_warmup(self, room: RoomRuntime, climate_state: Any, now: datetime, before: Decision | None) -> None:
+        """Vom Wechsel auf Komfort an messen, wie lange der Raum zum Warmwerden braucht."""
+        decision = room.decision
+        temp = room.current_temperature
+        undisturbed = (
+            decision is not None
+            and decision.stage == "comfort"
+            and decision.reason == "plan"
+            and temp is not None
+            and room.active
+            and room.available
+            and climate_state is not None
+            and climate_state.state != "off"
+            and room.manual_target is None
+            and room.open_any_since is None
+            and not room.window.paused
+        )
+        run = room.warmup
+        if run is None:
+            started = undisturbed and before is not None and before.stage != "comfort"
+            if started and decision.target - preheat.REACHED_GAP - temp >= preheat.MIN_RISE:
+                room.warmup = {
+                    "since": now,
+                    "start": temp,
+                    "last": temp,
+                    "target": decision.target,
+                    "outdoor": self._read_number(self.outdoor_sensor),
+                }
+            return
+        minutes = (now - run["since"]).total_seconds() / 60
+        undisturbed = undisturbed and decision.target == run["target"]
+        if undisturbed:
+            run["last"] = temp
+        reached = undisturbed and temp >= run["target"] - preheat.REACHED_GAP
+        if undisturbed and not reached and minutes < preheat.MAX_RUN_MINUTES:
+            return
+        room.warmup = None
+        sample = preheat.make_sample(minutes, run["last"] - run["start"], run["outdoor"], now.date().isoformat(), reached)
+        if sample:
+            room.preheat_samples = [*room.preheat_samples, sample][-preheat.MAX_SAMPLES :]
+            _LOGGER.debug("%s: Aufheizen gemessen: %s", room.name, sample)
+            self._save()
 
     def _effective_target(self, room: RoomRuntime) -> float | None:
         if room.manual_target is not None:
@@ -925,6 +1130,7 @@ class HeatingCoordinator:
             room.airing_minutes = None
             room.window_alert = False
             room.window_notified = False
+        self._track_airing(room, now)
         if room.window_alert and not room.window_notified and not self._quiet(now):
             names = [self._name_of(w) for w in open_now]
             outside = self._read_number(self.outdoor_sensor)
@@ -934,22 +1140,112 @@ class HeatingCoordinator:
             if await self._async_notify(room, "window", f"{room.name}: Fenster offen", msg, f"window_{room.slug}"):
                 room.window_notified = True
 
-        # Luftfeuchte
+        await self._async_check_humidity(room, now)
+
+    def _track_airing(self, room: RoomRuntime, now: datetime) -> None:
+        """Was hat das Lüften gebracht? Vergleicht die Feuchte beim Öffnen mit der 10 Minuten nach dem Schließen."""
+        temp, hum = room.air_temperature, room.current_humidity
+        run = room.airing
+        if room.open_any_since is not None:
+            if run is None:
+                if temp is not None and hum is not None:
+                    grams = moisture.absolute_humidity(temp, hum)
+                    room.airing = {"at": now, "before": hum, "grams": grams, "open": 0.0, "opened": now, "closed": None}
+            elif run["closed"] is not None:  # gleich noch einmal geöffnet: gehört dazu
+                run["opened"], run["closed"] = now, None
+            return
+        if run is None:
+            return
+        if run["closed"] is None:
+            run["closed"] = now
+            run["open"] += (now - run["opened"]).total_seconds()
+        if (now - run["closed"]).total_seconds() < AIRING_SETTLE_SECONDS:
+            return
+        room.airing = None
+        if run["open"] < AIRING_MIN_SECONDS or temp is None or hum is None:
+            return
+        room.last_airing = {
+            "at": run["at"].isoformat(),
+            "minutes": round(run["open"] / 60),
+            "before": round(run["before"]),
+            "after": round(hum),
+            "grams": round(run["grams"] - moisture.absolute_humidity(temp, hum), 1),
+        }
+        self._save()
+
+    def _read_moisture(self, room: RoomRuntime) -> None:
+        """Feuchte an kalten Wandstellen schätzen und prüfen, ob Lüften trockenere Luft bringt."""
+        temp, hum = room.air_temperature, room.current_humidity
+        room.wall_humidity = room.humidity_limit = room.airing_gain = None
+        if temp is None or hum is None:
+            return
+        if self.outdoor_smooth is not None and self.outdoor_sensor:
+            wall = moisture.wall_temperature(temp, self.outdoor_smooth, self.wall_factor)
+            room.wall_humidity = moisture.wall_humidity(temp, hum, wall)
+            room.humidity_limit = moisture.humidity_limit(temp, wall)
+        outside, outside_hum = self.outdoor()
+        if outside is not None and outside_hum is not None:
+            room.airing_gain = moisture.airing_gain(temp, hum, outside, outside_hum)
+
+    async def _async_check_humidity(self, room: RoomRuntime, now: datetime) -> None:
+        """Ans Lüften erinnern, wenn es zu feucht ist und die Außenluft hilft; vor Schimmel warnen."""
+        self._read_moisture(room)
+        gain = room.airing_gain
+        # ohne Außenfeuchte ist der Nutzen unbekannt: dann wie bisher erinnern
+        room.airing_worth = gain is None or gain >= (
+            moisture.WORTH_KEEP_GRAMS if room.humidity_alert else moisture.WORTH_GRAMS
+        )
         hum = room.current_humidity
-        threshold = self.humidity_threshold
+        auto = self.humidity_auto and room.humidity_limit is not None
+        threshold = room.humidity_limit if auto else self.humidity_threshold
         if hum is not None and hum > threshold:
             if room.humid_since is None:
                 room.humid_since = now
-            room.humidity_alert = (now - room.humid_since).total_seconds() >= self.humidity_minutes * 60
+            room.humid = (now - room.humid_since).total_seconds() >= self.humidity_minutes * 60
         else:
             room.humid_since = None
-            room.humidity_alert = False
+            room.humid = False
             if hum is None or hum < threshold - HUMIDITY_HYSTERESIS:
                 room.humidity_notified = False
-        if room.humidity_alert and not room.humidity_notified and not self._quiet(now):
+        room.humidity_alert = room.humid and room.airing_worth
+
+        # Schimmel: erst, wenn es lange an der Wand zu feucht bleibt (nicht nach dem Duschen)
+        wall = room.wall_humidity if auto else None
+        if wall is not None and wall >= moisture.MOLD_HUMIDITY:
+            room.mold_since = room.mold_since or now
+        elif wall is None or wall < moisture.MOLD_CLEAR:
+            room.mold_since = None
+            room.mold_notified = False
+        room.mold_risk = room.mold_since is not None and (now - room.mold_since).total_seconds() >= MOLD_HOURS * 3600
+
+        if self._quiet(now) or room.open_any_since is not None:
+            return
+        if room.mold_risk and not room.mold_notified:
+            help_text = (
+                "Stoßlüften lohnt sich gerade."
+                if room.airing_worth
+                else "Lüften hilft gerade nicht, draußen ist es zu feucht – etwas wärmer heizen hilft."
+            )
+            hours = int((now - room.mold_since).total_seconds() // 3600)
+            msg = f"Seit {hours} Stunden ist die Luft an kalten Wänden zu feucht (geschätzt {round(wall)} %). {help_text}"
+            if await self._async_notify(room, "humidity", f"{room.name}: Schimmelgefahr", msg, f"mold_{room.slug}"):
+                room.mold_notified = True
+                room.humidity_notified = True
+                room.humidity_pushed_at = now
+            return
+        recently = (
+            auto
+            and room.humidity_pushed_at is not None
+            and (now - room.humidity_pushed_at).total_seconds() < HUMIDITY_PUSH_HOURS * 3600
+        )
+        if room.humidity_alert and not room.humidity_notified and not recently:
             msg = f"Luftfeuchte {round(hum)} % – bitte kurz stoßlüften."
+            if auto:
+                msg = f"Luftfeuchte {round(hum)} % – zu feucht für kalte Wände. Bitte kurz stoßlüften"
+                msg += ", draußen ist es trockener." if gain is not None else "."
             if await self._async_notify(room, "humidity", f"{room.name} lüften", msg, f"humidity_{room.slug}"):
                 room.humidity_notified = True
+                room.humidity_pushed_at = now
 
     def _name_of(self, entity_id: str) -> str:
         state = self.hass.states.get(entity_id)
@@ -1025,6 +1321,7 @@ class HeatingCoordinator:
             cs = self.hass.states.get(room.climate)
             ct = getattr(cs, "attributes", {}).get("current_temperature") if cs is not None else None
             temp_for_dew = float(ct) if isinstance(ct, (int, float)) else None
+        room.air_temperature = temp_for_dew
         room.dew_point = dew_point(temp_for_dew, room.current_humidity)
 
         climate_state = self.hass.states.get(room.climate)
@@ -1069,19 +1366,21 @@ class HeatingCoordinator:
 
         # --- Plan
         school = self._school_for(room)
+        change = next_change(room.program, now, self.holidays, school)
+        room.next_change_at, room.next_stage = change if change else (None, None)
+        before = room.decision
         room.decision = decide(
             room.program,
             room.temps,
             now,
             self.holidays,
-            lead_minutes=room.lead,
+            lead_minutes=self._preheat_lead(room, now, change),
             vacation=self.vacation_active,
             away=self.away,
             school=school,
             vacation_temp=self.vacation_temp,
         )
-        change = next_change(room.program, now, self.holidays, school)
-        room.next_change_at, room.next_stage = change if change else (None, None)
+        self._learn_warmup(room, climate_state, now, before)
         self._check_underheat(room, climate_state, now)
         await self._async_notify_underheat(room, now)
 
@@ -1250,6 +1549,19 @@ class HeatingCoordinator:
         self._save()
         await self._async_evaluate()
 
+    async def async_set_preheat_auto(self, room_id: str, auto: bool) -> None:
+        self.rooms[room_id].preheat_auto = auto
+        self._save()
+        await self._async_evaluate()
+
+    async def async_reset_preheat(self, room_id: str) -> None:
+        """Gelerntes vergessen (z. B. nach neuem Heizkörper oder Umräumen)."""
+        room = self.rooms[room_id]
+        room.preheat_samples = []
+        room.warmup = None
+        self._save()
+        await self._async_evaluate()
+
     async def async_set_window_delays(
         self, room_id: str, open_delay: int | None = None, close_delay: int | None = None
     ) -> None:
@@ -1320,6 +1632,46 @@ class HeatingCoordinator:
 
     # ------------------------------------------------------------------ Karte / Diagnose
 
+    def preheat_dict(self, room: RoomRuntime) -> dict[str, Any]:
+        rate = self.preheat_rate(room)
+        waiting = room.decision is not None and room.decision.stage == "eco" and room.next_stage == "comfort"
+        starts = room.next_change_at - timedelta(minutes=room.preheat_minutes) if waiting else None
+        return {
+            "auto": room.preheat_auto,
+            "learned": rate is not None,
+            "samples": len(room.preheat_samples),
+            "needed": preheat.MIN_SAMPLES,
+            "per_degree": round(rate) if rate is not None else None,
+            "minutes": room.preheat_minutes,
+            "starts": starts.isoformat() if starts and room.decision.reason == "plan" else None,
+        }
+
+    def stats(self) -> dict[str, Any]:
+        """Heizzeit der letzten 30 vollen Tage und Vergleich mit dem Zeitraum davor."""
+        today = dt_util.now().date()
+        rooms = [r for r in self.ordered_rooms() if r.valve_entity]
+        logs = [r.heat_log for r in rooms]
+        return {
+            "days": [
+                {
+                    "date": day,
+                    "outdoor": self.outdoor_log.get(day),
+                    "hours": round(sum(log[day]["valve"] for log in logs if day in log) / 3600, 1)
+                    if any(day in log for log in logs)
+                    else None,
+                    "vacation": any(log.get(day, {}).get("vacation") for log in logs),
+                }
+                for day in heatlog.window(today, max(heatlog.PERIODS))
+            ],
+            "periods": {
+                str(days): {
+                    "house": heatlog.summarize(logs, self.outdoor_log, today, days),
+                    "rooms": {r.room_id: heatlog.summarize([r.heat_log], self.outdoor_log, today, days) for r in rooms},
+                }
+                for days in heatlog.PERIODS
+            },
+        }
+
     def as_dict(self) -> dict[str, Any]:
         return {
             "days": list(DAYS),
@@ -1375,6 +1727,14 @@ class HeatingCoordinator:
                     "problems": list(r.problems),
                     "window_alert": r.window_alert,
                     "humidity_alert": r.humidity_alert,
+                    "humid": r.humid,
+                    "mold_risk": r.mold_risk,
+                    "wall_humidity": round(r.wall_humidity) if r.wall_humidity is not None else None,
+                    "humidity_limit": round(r.humidity_limit if self.humidity_auto and r.humidity_limit is not None else self.humidity_threshold),
+                    "airing_gain": round(r.airing_gain, 1) if r.airing_gain is not None else None,
+                    "airing_worth": r.airing_worth,
+                    "last_airing": r.last_airing,
+                    "preheat": self.preheat_dict(r),
                     "window_open_since": r.open_any_since.isoformat() if r.open_any_since else None,
                     "airing_minutes": r.airing_minutes,
                     "valve": r.valve,
@@ -1417,6 +1777,8 @@ class HeatingCoordinator:
     def diagnostics(self) -> dict[str, Any]:
         data = self.as_dict()
         data["config"] = {k: v for k, v in self._conf.items()}
+        data["outdoor_log"] = self.outdoor_log
+        data["outdoor_smooth"] = self.outdoor_smooth
         data["holidays"] = sorted(d.isoformat() for d in self.holidays)
         data["school_days"] = sorted(d.isoformat() for d in self.school_days)
         data["holidays_refreshed"] = (
@@ -1439,6 +1801,10 @@ class HeatingCoordinator:
                 "remote_entity": r.remote_entity,
                 "problem_since": r.problem_since.isoformat() if r.problem_since else None,
                 "battery_entities": list(r.battery_entities),
+                "preheat_samples": r.preheat_samples,
+                "preheat_for": r.preheat_for.isoformat() if r.preheat_for else None,
+                "warmup": {**r.warmup, "since": r.warmup["since"].isoformat()} if r.warmup else None,
+                "heat_log": r.heat_log,
                 "problem_notified": list(r.problem_notified),
             }
         return data

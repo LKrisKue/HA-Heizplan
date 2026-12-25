@@ -20,6 +20,9 @@ Räume, Empfänger und Optionen werden dort eingerichtet, nicht unter Geräte & 
 
 - **Wochenplan pro Raum** aus Zeitblöcken (Beginn + Stufe), eigene Temperaturen je Stufe, **Vorheizen**
   (eine wärmere Stufe beginnt X Minuten früher; abgesenkt wird nie vorzeitig).
+- **Vorheizen selbst lernen** (je Raum abschaltbar): Jeder ungestörte Wechsel auf Komfort ist eine Messung, wie viele
+  Minuten der Raum je Grad braucht. Ab 3 Messungen beginnt das Vorheizen passend zu Raum- und Außentemperatur, höchstens
+  2 Stunden früher; bis dahin gilt die feste Zeit. Braucht einen Temperaturfühler im Raum.
 - **Feiertage wie Sonntag** (Kalender, z. B. `calendar.feiertage`, oder Binärsensor wie Workday),
   **Schulferien wie Samstag** in Räumen mit dieser Option (Kalender, z. B. `calendar.schulferien`).
 - **Alle weg** (gewählte Personen länger als X min nicht zu Hause): höchstens Eco.
@@ -27,9 +30,15 @@ Räume, Empfänger und Optionen werden dort eingerichtet, nicht unter Geräte & 
   Standard 16 °C).
 - **Fensterpause** pro Raum: Fenster X s offen → Thermostat aus, alle Fenster Y s zu → wieder Heizen und
   Planwert neu schreiben. Überlebt einen Neustart.
-- **Lüften-Hinweise**: Fenster zu lange offen (Dauer nach Außentemperatur oder fest, nur bei Kälte) und
-  Luftfeuchte zu hoch – als Sensor, in der Übersicht und als Push an die eingerichteten **Empfänger**
-  (Handy, optional nur wenn die Person zu Hause ist; Ruhezeit 22–7 Uhr).
+- **Fenster zu lange offen**: Dauer nach Außentemperatur oder fest, nur bei Kälte.
+- **Schimmelschutz**: Statt einer festen Feuchtegrenze wird geschätzt, wie feucht die Luft an kalten Wandstellen ist (aus
+  Raumtemperatur, Luftfeuchte, träge gemittelter Außentemperatur und Dämmung: Temperaturfaktor 0,8 / 0,7 / 0,6). Ab 80 %
+  gibt es einen Hinweis, nach 6 Stunden am Stück die Warnung **Schimmelgefahr**. Eine Schätzung, keine Messung an der
+  Wand. Ohne Außenfühler oder abgeschaltet gilt die feste Grenze.
+- **Lüften lohnt sich**: Mit Fühler für die Außenfeuchte kommt der Hinweis nur, wenn die Außenluft mindestens 1 g/m³
+  trockener ist. 10 Minuten nach dem Lüften zeigt die Raumseite, was es gebracht hat.
+- Hinweise erscheinen als Sensor, in der Oberfläche und als Push an die eingerichteten **Empfänger** (Handy, optional nur
+  wenn die Person zu Hause ist; Ruhezeit 22–7 Uhr).
 - **Raumwerte**: Ist-Temperatur und Feuchte vom Raumfühler, **Taupunkt**, **Ventilstellung**, Außenwerte,
   **Fernmessung** an/aus und **Offset** (einstellbar, mit Warnung bei Fernmessung + Offset ≠ 0).
 - **Handänderung**: Wird die Solltemperatur am Thermostat oder in einer App geändert, hält die Heizung diesen
@@ -46,6 +55,8 @@ Räume, Empfänger und Optionen werden dort eingerichtet, nicht unter Geräte & 
 - **Heizzeit heute**: Sensor pro Raum, wie lange das Ventil heute offen war (`…_heating_hours`), und dieselbe Zeit
   nach Öffnung gewichtet (`…_valve_hours`, 1 h bei 10 % = 0,1 h „voll offen“, Attribute `open_hours` und
   `average_opening`). Die Übersicht zeigt das als Balken je Raum. Zum Vergleichen gedacht, keine Energiemessung.
+- **7 und 30 Tage**: Heizzeit je Tag und Vergleich mit dem Zeitraum davor, über Gradtage um das Wetter bereinigt.
+  Urlaubstage und unvollständig erfasste Tage zählen nicht für den Vergleich. Gesammelt wird ab Version 1.8.
 - **Sommerpflege der Ventile** (optional): Mai–September mittwochs 11 Uhr für 3 min ganz öffnen.
 - **Respektiert Handeingriffe**: geschrieben wird nur, wenn sich der Planwert ändert; ein ausgeschaltetes
   Thermostat bleibt aus.
@@ -69,12 +80,14 @@ Pro Raum (`<domain>.heating_manager_<kennung>_<schlüssel>`):
 | `target` | sensor | Solltemperatur laut Plan |
 | `next_change` | sensor | nächster Wechsel |
 | `plan_active` | switch | Plan für diesen Raum an/aus |
+| `preheat_auto` | switch | Vorheizen selbst lernen (Attribute: Messungen, Minuten je Grad, nächster Beginn) |
 | `temp_comfort`, `temp_eco` | number | Temperaturen der Stufen |
-| `lead` | number | Vorheizen (min) |
+| `lead` | number | Vorheizen (min), fest bzw. bis genug gelernt ist |
 | `window_open_delay`, `window_close_delay` | number | Fensterpause (s) |
 | `problem` | binary_sensor | Thermostat oder Raumfühler ohne Wert |
 | `window_alert` | binary_sensor | Fenster zu lange offen |
-| `ventilate` | binary_sensor | Luftfeuchte zu hoch |
+| `ventilate` | binary_sensor | zu feucht, und Lüften hilft |
+| `mold_risk` | binary_sensor | seit 6 Stunden zu feucht an kalten Wänden (geschätzt) |
 
 Übergreifend (`heating_manager_global_…`): `vacation` (switch), `holiday_today`, `away` (binary_sensor).
 

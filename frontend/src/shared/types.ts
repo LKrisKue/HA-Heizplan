@@ -42,6 +42,17 @@ export interface Room {
   window_alert: boolean;
   airing_minutes: number | null;
   humidity_alert: boolean;
+  /** Zu feucht, auch wenn Lüften gerade nicht hilft. */
+  humid: boolean;
+  mold_risk: boolean;
+  /** Geschätzte Feuchte an kalten Wandstellen (%). */
+  wall_humidity: number | null;
+  humidity_limit: number;
+  /** So viel trockener (g/m³) ist die Außenluft. */
+  airing_gain: number | null;
+  airing_worth: boolean;
+  last_airing: { at: string; minutes: number; before: number; after: number; grams: number } | null;
+  preheat: Preheat;
   offset_entity: string | null;
   offset: number | null;
   offset_limits: [number, number, number] | null;
@@ -60,6 +71,35 @@ export interface Room {
   underheat: boolean;
   underheat_since: string | null;
   underheat_hint: string | null;
+}
+
+export interface Preheat {
+  auto: boolean;
+  learned: boolean;
+  samples: number;
+  needed: number;
+  per_degree: number | null;
+  minutes: number;
+  starts: string | null;
+}
+
+export interface StatsDay {
+  date: string;
+  outdoor: number | null;
+  hours: number | null;
+  vacation: boolean;
+}
+
+export interface HeatPeriod {
+  hours: number;
+  days: number;
+  /** Änderung zum Zeitraum davor in %, um das Wetter bereinigt. */
+  change: number | null;
+}
+
+export interface HeatStats {
+  days: StatsDay[];
+  periods: Record<"7" | "30", { house: HeatPeriod; rooms: Record<string, HeatPeriod | undefined> }>;
 }
 
 export interface HeatingData {
@@ -110,6 +150,8 @@ export interface Options {
   vacation_temp?: number;
   window_alert_minutes?: number;
   window_alert_below?: number;
+  humidity_auto?: boolean;
+  wall_insulation?: string;
   humidity_threshold?: number;
   humidity_minutes?: number;
   quiet_start?: string;

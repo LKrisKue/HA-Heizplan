@@ -33,6 +33,9 @@
         "state": {
           "off": "mdi:home-thermometer-outline"
         }
+      },
+      "preheat_auto": {
+        "default": "mdi:brain"
       }
     },
     "number": {
@@ -81,6 +84,12 @@
         "default": "mdi:thermometer-alert",
         "state": {
           "off": "mdi:thermometer-check"
+        }
+      },
+      "mold_risk": {
+        "default": "mdi:mushroom",
+        "state": {
+          "off": "mdi:mushroom-off"
         }
       }
     }

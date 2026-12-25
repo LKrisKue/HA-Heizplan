@@ -141,6 +141,9 @@
       },
       "vacation": {
         "name": "Vacation mode"
+      },
+      "preheat_auto": {
+        "name": "Learn preheating"
       }
     },
     "number": {
@@ -178,6 +181,9 @@
       },
       "underheat": {
         "name": "Not warming up"
+      },
+      "mold_risk": {
+        "name": "Mold risk"
       }
     }
   },

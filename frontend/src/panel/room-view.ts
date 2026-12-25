@@ -34,7 +34,7 @@ class HeatingRoomView extends StoreElement {
           <div class="row"><span>Plan aktiv</span>${switchButton(r.active, "Plan aktiv", () =>
             store.send({ type: "heating_manager/set_room", room_id: r.id, active: !r.active }, r.active ? "Plan aus" : "Plan an")
           )}</div>
-          ${this.stats(r)}
+          ${this.stats(r)} ${this.air(r)}
         </section>
         <section class="card main">
           <div class="tabs" role="tablist">
@@ -95,7 +95,7 @@ class HeatingRoomView extends StoreElement {
   }
 
   private banners(r: Room) {
-    return [this.manualBanner(r), this.underheatBanner(r), this.airingBanner(r), r.humidity_alert ? html`<div class="ban air"><b>Luftfeuchte hoch – bitte lüften</b></div>` : nothing];
+    return [this.manualBanner(r), this.underheatBanner(r), this.airingBanner(r), this.humidityBanner(r)];
   }
 
   private manualBanner(r: Room) {
@@ -132,18 +132,54 @@ class HeatingRoomView extends StoreElement {
     </div>`;
   }
 
+  private humidityBanner(r: Room) {
+    if (r.window_open_since || (!r.humid && !r.mold_risk)) return nothing;
+    const advice = !r.airing_worth
+      ? "Lüften hilft gerade nicht: Draußen ist es nicht trockener. Etwas wärmer heizen hilft."
+      : has(r.airing_gain) ? "Lüften lohnt sich: Draußen ist es trockener." : "Bitte kurz stoßlüften.";
+    return html`<div class="ban air ${classMap({ slow: r.mold_risk })}">
+      <b>${r.mold_risk ? "Schimmelgefahr – seit Stunden zu feucht" : "Luft zu feucht"}</b>
+      <div class="bs">${advice}</div>
+    </div>`;
+  }
+
+  /** Raumluft: Feuchte an kalten Wänden, Nutzen des Lüftens, letztes Lüften. */
+  private air(r: Room) {
+    if (!has(r.current_humidity)) return nothing;
+    const line = (label: string, value: unknown, hint: string, alert = false) =>
+      html`<div class="al"><span>${label}<small>${hint}</small></span><b class=${classMap({ alert })}>${value}</b></div>`;
+    const gain = r.airing_gain;
+    const last = r.last_airing;
+    const change = last ? (last.grams >= 0.1 ? `${num(last.grams)} g/m³ trockener` : "nicht trockener") : "";
+    return html`<div class="air">
+      ${has(r.wall_humidity) ? line("An kalten Wänden", `ca. ${r.wall_humidity} %`, "geschätzt, kritisch ab 80 %", r.wall_humidity >= 80) : nothing}
+      ${has(gain)
+        ? line("Lüften", gain >= 1 ? "bringt etwas" : "bringt kaum etwas", gain > 0 ? `Außenluft ${num(gain)} g/m³ trockener` : `Außenluft ${num(-gain)} g/m³ feuchter`)
+        : nothing}
+      ${last ? line("Zuletzt gelüftet", `${last.before} → ${last.after} %`, `${this.when(last.at)}, ${last.minutes} min · ${change}`) : nothing}
+    </div>`;
+  }
+
+  private when(iso: string): string {
+    const t = new Date(iso);
+    const time = t.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+    const today = t.toDateString() === new Date().toDateString();
+    return today ? `heute ${time}` : `${t.toLocaleDateString("de-DE", { day: "numeric", month: "numeric" })} ${time}`;
+  }
+
   private stats(r: Room) {
     const cell = (label: string, value: unknown, alert = false) =>
       html`<div class="stat"><div class="sl">${label}</div><div class="sv ${classMap({ alert })}">${value}</div></div>`;
     const dewPoint = cell("Taupunkt", deg(r.dew_point));
     const remote = r.remote_measurement === null ? "–" : r.remote_measurement ? "an" : "aus";
     const fullHours = has(r.valve_hours_today) && (r.heating_hours_today ?? 0) > 0 ? html`<div class="ss">≈ ${num(r.valve_hours_today)} h voll offen</div>` : nothing;
+    const starts = r.preheat.starts && !r.manual && r.preheat.minutes ? html`<div class="ss">heizt ab ${fmtWhen(r.preheat.starts)}</div>` : nothing;
     return html`<div class="stats">
-      ${cell("Feuchte", has(r.current_humidity) ? `${num(r.current_humidity, 0)} %` : "–", (r.current_humidity ?? 0) >= 65)}
+      ${cell("Feuchte", has(r.current_humidity) ? `${num(r.current_humidity, 0)} %` : "–", (r.current_humidity ?? 0) > r.humidity_limit)}
       ${has(r.battery) ? dewPoint : cell("Fernmessung", remote)}
       ${cell("Ventil", has(r.valve) ? `${num(r.valve, 0)} %` : "–")}
       ${cell("Heute geheizt", has(r.heating_hours_today) ? html`${num(r.heating_hours_today)} h${fullHours}` : "–")}
-      ${r.next_change ? cell(`Ab ${fmtWhen(r.next_change)}`, r.next_stage ? STAGE_LABEL[r.next_stage] : "–") : cell("Nächster Wechsel", "–")}
+      ${r.next_change ? cell(`Ab ${fmtWhen(r.next_change)}`, html`${r.next_stage ? STAGE_LABEL[r.next_stage] : "–"}${starts}`) : cell("Nächster Wechsel", "–")}
       ${has(r.battery) ? cell("Batterie", `${num(r.battery, 0)} %`, r.problems.includes("battery")) : dewPoint}
     </div>`;
   }
@@ -173,7 +209,7 @@ class HeatingRoomView extends StoreElement {
       .ban { padding: 10px 14px; border-radius: 12px; font-size: 14px; --tone: #3d7bea; background: color-mix(in srgb, var(--tone) 13%, var(--card-background-color, #fff)); }
       .ban.manual { --tone: #7c5cd6; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; color: color-mix(in srgb, #5b43b8 65%, var(--primary-text-color)); }
       .ban.manual .link { color: inherit; }
-      .ban.slow { --tone: #c2410c; color: color-mix(in srgb, #b23a0a 70%, var(--primary-text-color)); }
+      .ban.slow, .ban.air.slow { --tone: #c2410c; color: color-mix(in srgb, #b23a0a 70%, var(--primary-text-color)); }
       .ban.air { color: color-mix(in srgb, #2d6bda 70%, var(--primary-text-color)); }
       .ban.air.over { --tone: #e8701e; color: color-mix(in srgb, #c25a12 70%, var(--primary-text-color)); }
       .bs { font-size: 12.5px; margin-top: 2px; }
@@ -189,6 +225,11 @@ class HeatingRoomView extends StoreElement {
       .sv { font-size: 16px; font-weight: 600; margin-top: 2px; }
       .sv.alert { color: var(--error-color, #d93f3f); }
       .ss { font-size: 12px; font-weight: 400; color: var(--secondary-text-color); margin-top: 1px; }
+      .air { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--divider-color, #eef0f3); }
+      .al { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 14px; }
+      .al b { white-space: nowrap; font-weight: 600; }
+      .al b.alert { color: var(--error-color, #d93f3f); }
+      .al small { display: block; font-size: 12px; color: var(--secondary-text-color); }
       .tabs { display: flex; gap: 24px; border-bottom: 1px solid var(--divider-color, #eef0f3); margin: -4px 0 16px; }
       .tabs button { border: none; background: none; padding: 10px 0; font-size: 15px; font-weight: 600; color: var(--secondary-text-color); border-bottom: 2px solid transparent; margin-bottom: -1px; }
       .tabs button.on { color: var(--primary-text-color); border-color: var(--primary-text-color); }

@@ -171,6 +171,9 @@
       },
       "vacation": {
         "name": "Urlaubsmodus"
+      },
+      "preheat_auto": {
+        "name": "Vorheizen selbst lernen"
       }
     },
     "number": {
@@ -208,6 +211,9 @@
       },
       "underheat": {
         "name": "Wird nicht warm"
+      },
+      "mold_risk": {
+        "name": "Schimmelgefahr"
       }
     }
   },

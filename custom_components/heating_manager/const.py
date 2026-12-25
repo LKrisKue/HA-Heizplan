@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "heating_manager"
-VERSION = "1.7.1"
+VERSION = "1.8.0"
 
 STORAGE_VERSION = 1
 
@@ -52,6 +52,16 @@ DEFAULT_MANUAL_HOLD = "next"
 MANUAL_HOLD_CHOICES = ["next", "60", "120", "240", "keep"]
 DEFAULT_BATTERY_LOW = 20
 DEFAULT_VACATION_TEMP = 16.0
+CONF_HUMIDITY_AUTO = "humidity_auto"  # Feuchtegrenze nach Wandtemperatur statt fest
+CONF_WALL = "wall_insulation"  # good | normal | old
+DEFAULT_HUMIDITY_AUTO = True
+DEFAULT_WALL = "normal"
+WALL_CHOICES = ["good", "normal", "old"]
+MOLD_HOURS = 6  # so lange zu feucht an der Wand → Schimmelgefahr
+HUMIDITY_PUSH_HOURS = 3  # frühestens dann erneut ans Lüften erinnern (Grenze nach Wandtemperatur)
+AIRING_SETTLE_SECONDS = 600  # nach dem Schließen warten, bis der Fühler den neuen Wert zeigt
+AIRING_MIN_SECONDS = 120  # kürzer offen war kein Lüften
+OUTDOOR_SMOOTH_HOURS = 12  # Wände folgen der Außentemperatur träge
 MANUAL_GRACE_SECONDS = 120  # so lange nach dem Schreiben gilt eine Abweichung noch nicht als Handwert
 VALVE_EXERCISE_MONTHS = (5, 6, 7, 8, 9)  # nur außerhalb der Heizzeit
 VALVE_EXERCISE_WEEKDAY = 2  # Mittwoch

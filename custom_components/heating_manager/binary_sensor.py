@@ -28,6 +28,7 @@ async def async_setup_entry(
                     RoomAlert(coordinator, room, "window_alert"),
                     RoomAlert(coordinator, room, "ventilate"),
                     RoomUnderheat(coordinator, room),
+                    RoomMold(coordinator, room),
                 ],
                 config_subentry_id=subentry_id,
             )
@@ -92,7 +93,17 @@ class RoomAlert(HeatingEntity, BinarySensorEntity):
         room = self.room
         if self._key == "window_alert":
             return {"open_since": room.open_any_since.isoformat() if room.open_any_since else None}
-        return {"humidity": room.current_humidity, "threshold": self.coordinator.humidity_threshold}
+        return {
+            "humidity": room.current_humidity,
+            "threshold": (
+                round(room.humidity_limit)
+                if self.coordinator.humidity_auto and room.humidity_limit is not None
+                else self.coordinator.humidity_threshold
+            ),
+            "too_humid": room.humid,
+            "airing_gain": round(room.airing_gain, 1) if room.airing_gain is not None else None,
+            "last_airing": room.last_airing,
+        }
 
 
 class RoomUnderheat(HeatingEntity, BinarySensorEntity):
@@ -114,4 +125,25 @@ class RoomUnderheat(HeatingEntity, BinarySensorEntity):
             "since": room.underheat_since.isoformat() if room.underheat_since else None,
             "valve_max": round(room.underheat_valve_max) if room.underheat_since else None,
             "hint": self.coordinator.underheat_hint(room) if room.underheat else None,
+        }
+
+
+class RoomMold(HeatingEntity, BinarySensorEntity):
+    """An, wenn die Luft an kalten Wandstellen seit Stunden zu feucht ist (geschätzt)."""
+
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+
+    def __init__(self, coordinator, room) -> None:
+        super().__init__(coordinator, "binary_sensor", "mold_risk", room)
+
+    @property
+    def is_on(self) -> bool:
+        return self.room.mold_risk
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        room = self.room
+        return {
+            "wall_humidity": round(room.wall_humidity) if room.wall_humidity is not None else None,
+            "since": room.mold_since.isoformat() if room.mold_since else None,
         }

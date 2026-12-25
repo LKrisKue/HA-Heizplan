@@ -3,17 +3,20 @@ import type { ReactiveControllerHost } from "lit";
 import { errorText, has, num } from "../shared/format.ts";
 import { roomTarget, stepTarget } from "../shared/room.ts";
 import { TargetSender } from "../shared/target-sender.ts";
-import type { Block, ConfigSnapshot, Day, HeatingConfig, HeatingData, HomeAssistant, Options, Room, WsMessage } from "../shared/types.ts";
+import type { Block, ConfigSnapshot, Day, HeatingConfig, HeatingData, HeatStats, HomeAssistant, Options, Room, WsMessage } from "../shared/types.ts";
 import { HistoryCache } from "./history-data.ts";
 import { linksOf, type DayLinks } from "./program.ts";
 
 export type View = "overview" | "room" | "settings";
 export type Tab = "plan" | "hist" | "setup";
 
+const STATS_TTL = 10 * 60 * 1000;
+
 export class HeatingStore {
   hass?: HomeAssistant;
   data?: HeatingData;
   cfg?: HeatingConfig;
+  stats?: HeatStats;
   error = "";
   toast = { text: "", show: false };
 
@@ -37,6 +40,7 @@ export class HeatingStore {
   private hosts = new Set<ReactiveControllerHost>();
   private toastTimer?: ReturnType<typeof setTimeout>;
   private cfgLoading = false;
+  private statsAt = 0;
   private awaitedRoom?: string;
 
   // ---------------------------------------------------------------- Anbindung der Elemente
@@ -146,6 +150,18 @@ export class HeatingStore {
       this.error = errorText(e, "Einstellungen nicht lesbar");
     }
     this.cfgLoading = false;
+    this.notify();
+  }
+
+  /** Heizzeiten der letzten Wochen; sie ändern sich nur um Mitternacht, daher selten neu laden. */
+  async loadStats(): Promise<void> {
+    if (!this.hass || Date.now() - this.statsAt < STATS_TTL) return;
+    this.statsAt = Date.now();
+    try {
+      this.stats = await this.hass.callWS<HeatStats>({ type: "heating_manager/stats" });
+    } catch (e) {
+      this.error = errorText(e, "Heizzeiten nicht lesbar");
+    }
     this.notify();
   }
 
